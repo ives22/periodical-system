@@ -17,6 +17,8 @@ function parseInline(text: string): string {
     out = out.replace(/`([^`\n]+)`/g, '<code class="md-inline-code">$1</code>')
     // 加粗 **bold**
     out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    // 删除线 ~~strike~~
+    out = out.replace(/~~([^~\n]+)~~/g, '<del class="md-del">$1</del>')
     // 斜体 *italic*
     out = out.replace(/(^|[^*])\*([^*\n]+)\*([^*]|$)/g, '$1<em>$2</em>$3')
     // 书名号高亮《期刊名》
@@ -63,6 +65,7 @@ export function renderGFMMarkdown(raw: string): string {
     const lines = textWithoutCode.replace(/\r\n/g, '\n').split('\n')
     const htmlBlocks: string[] = []
     let i = 0
+    let taskIdx = 0
 
     while (i < lines.length) {
         const line = lines[i]
@@ -148,16 +151,26 @@ export function renderGFMMarkdown(raw: string): string {
             continue
         }
 
-        // 6. 无序列表 - / * / •
+        // 6. 无序列表 - / * / •（兼容任务清单 - [ ] / - [x]）
         if (/^[-*•]\s+/.test(trimmed)) {
             const items: string[] = []
+            let hasTask = false
             while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
-                items.push(lines[i].trim().replace(/^[-*•]\s+/, ''))
+                const rawItem = lines[i].trim().replace(/^[-*•]\s+/, '')
+                const taskMatch = rawItem.match(/^\[([ xX])\]\s*(.*)$/)
+                if (taskMatch) {
+                    hasTask = true
+                    const checked = taskMatch[1].toLowerCase() === 'x'
+                    const currentIdx = taskIdx++
+                    items.push(
+                        `<li class="md-task-item${checked ? ' is-done' : ''}" data-task-index="${currentIdx}"><label class="md-task-label"><input type="checkbox" class="md-task-checkbox" data-task-index="${currentIdx}" ${checked ? 'checked' : ''} /><span>${parseInline(taskMatch[2])}</span></label></li>`,
+                    )
+                } else {
+                    items.push(`<li>${parseInline(rawItem)}</li>`)
+                }
                 i++
             }
-            htmlBlocks.push(
-                `<ul class="md-ul">${items.map((it) => `<li>${parseInline(it)}</li>`).join('')}</ul>`,
-            )
+            htmlBlocks.push(`<ul class="md-ul${hasTask ? ' md-task-list' : ''}">${items.join('')}</ul>`)
             continue
         }
 
@@ -197,4 +210,33 @@ export function renderGFMMarkdown(raw: string): string {
     }
 
     return `<div class="md-body">${htmlBlocks.join('')}</div>`
+}
+
+/**
+ * 切换 Markdown 文本中第 targetIndex 个任务清单项 (- [ ] / - [x]) 的勾选状态
+ */
+export function toggleMarkdownTask(raw: string, targetIndex: number): string {
+    if (!raw || targetIndex < 0) return raw
+    let inFence = false
+    let currentIdx = 0
+    const lines = raw.replace(/\r\n/g, '\n').split('\n')
+    const updated = lines.map((line) => {
+        const trimmed = line.trim()
+        if (trimmed.startsWith('```')) {
+            inFence = !inFence
+            return line
+        }
+        if (inFence) return line
+        const m = line.match(/^(\s*[-*•]\s+)\[([ xX])\](\s*.*)$/)
+        if (m) {
+            if (currentIdx === targetIndex) {
+                currentIdx++
+                const nextMark = m[2].toLowerCase() === 'x' ? ' ' : 'x'
+                return `${m[1]}[${nextMark}]${m[3]}`
+            }
+            currentIdx++
+        }
+        return line
+    })
+    return updated.join('\n')
 }

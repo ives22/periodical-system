@@ -312,3 +312,19 @@ CREATE TABLE IF NOT EXISTS `ai_chat_messages` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='AI对话消息记录表';
 
 
+-- ==========================================
+-- 首页用户个人备忘录表
+-- ==========================================
+CREATE TABLE IF NOT EXISTS `user_memos` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `user_id` int unsigned NOT NULL COMMENT '归属用户ID',
+  `title` varchar(120) NOT NULL DEFAULT '未命名备忘录' COMMENT '备忘录标题',
+  `content` longtext COMMENT '备忘录正文(支持纯文本与Markdown)',
+  `is_pinned` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否置顶：0-否，1-是',
+  `created_at` int NOT NULL DEFAULT 0 COMMENT '创建时间',
+  `updated_at` int NOT NULL DEFAULT 0 COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_user_memos_user_id` (`user_id`, `is_pinned`, `updated_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='用户个人备忘录表';
+
+

@@ -6,6 +6,8 @@ import (
 	"periodical/conf"
 	aiApi "periodical/internal/apps/ai/api"
 	aiImpl "periodical/internal/apps/ai/impl"
+	memoApi "periodical/internal/apps/memo/api"
+	memoImpl "periodical/internal/apps/memo/impl"
 	periodicalApi "periodical/internal/apps/periodical/api"
 	periodicalImpl "periodical/internal/apps/periodical/impl"
 	roleApi "periodical/internal/apps/role/api"
@@ -34,6 +36,8 @@ func main() {
 	periodicalSvc := periodicalImpl.NewPeriodicalImpl()
 	// ai agent controller (含大模型渠道配置、会话管理与Function Calling编排)
 	aiSvcImpl := aiImpl.NewAIImpl(periodicalSvc)
+	// user memo controller (首页用户个人备忘录，自动建表)
+	memoSvcImpl := memoImpl.NewMemoImpl()
 
 	// 实例化各模块API Handler
 	pApi := periodicalApi.NewPeriodicalApiHandler(periodicalSvc)
@@ -41,6 +45,7 @@ func main() {
 	uApi := userApi.NewUserApiHandler(userSvcImpl, roleSvcImpl)
 	rApi := roleApi.NewRoleApiHandler(roleSvcImpl)
 	aApi := aiApi.NewAIApiHandler(aiSvcImpl)
+	mApi := memoApi.NewMemoApiHandler(memoSvcImpl)
 
 	// 启动http协议服务器，注册handler路由
 	r := gin.Default()
@@ -57,6 +62,7 @@ func main() {
 	uApi.Registry(r, tokenSvcImpl) // 用户 handler
 	rApi.Registry(r, tokenSvcImpl) // 角色与权限 handler
 	aApi.Registry(r, tokenSvcImpl) // AI Agent 与大模型管理 handler
+	mApi.Registry(r, tokenSvcImpl) // 个人工作备忘录 handler
 
 	r.Run(conf.C().App.HttpAddr())
 }

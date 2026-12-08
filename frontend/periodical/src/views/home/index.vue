@@ -112,76 +112,82 @@
             </el-col>
         </el-row>
 
-        <!-- 核心业务工作台快捷入口 -->
-        <el-card shadow="never" class="panel-card">
-            <template #header>
-                <div class="panel-header">
-                    <span class="ph-title">核心业务工作台</span>
-                </div>
-            </template>
+        <!-- 下半区双栏布局：左侧核心业务工作台 + 右侧个人工作备忘录 -->
+        <div class="workspace-split-grid">
+            <!-- 左侧：核心业务工作台快捷入口 -->
+            <el-card shadow="never" class="panel-card workspace-card">
+                <template #header>
+                    <div class="panel-header">
+                        <span class="ph-title">核心业务工作台</span>
+                    </div>
+                </template>
 
-            <div class="nav-grid">
-                <div
-                    v-if="userStore.hasPermission('periodical:view')"
-                    class="nav-tile"
-                    @click="router.push('/periodical')"
-                >
-                    <div class="tile-icon primary">
-                        <el-icon :size="22"><Reading /></el-icon>
+                <div class="nav-grid">
+                    <div
+                        v-if="userStore.hasPermission('periodical:view')"
+                        class="nav-tile"
+                        @click="router.push('/periodical')"
+                    >
+                        <div class="tile-icon primary">
+                            <el-icon :size="22"><Reading /></el-icon>
+                        </div>
+                        <div class="tile-content">
+                            <h3>期刊综合管理</h3>
+                            <p>按收稿方向、收录网站、期刊级别与出版周期多维筛选及维护期刊库。</p>
+                        </div>
+                        <el-icon class="tile-arrow"><ArrowRight /></el-icon>
                     </div>
-                    <div class="tile-content">
-                        <h3>期刊综合管理</h3>
-                        <p>按收稿方向、收录网站、期刊级别与出版周期多维筛选及维护期刊库。</p>
-                    </div>
-                    <el-icon class="tile-arrow"><ArrowRight /></el-icon>
-                </div>
 
-                <div
-                    v-if="userStore.hasPermission('ai:workspace')"
-                    class="nav-tile"
-                    @click="router.push('/ai/workspace')"
-                >
-                    <div class="tile-icon indigo">
-                        <el-icon :size="22"><MagicStick /></el-icon>
+                    <div
+                        v-if="userStore.hasPermission('ai:workspace')"
+                        class="nav-tile"
+                        @click="router.push('/ai/workspace')"
+                    >
+                        <div class="tile-icon indigo">
+                            <el-icon :size="22"><MagicStick /></el-icon>
+                        </div>
+                        <div class="tile-content">
+                            <h3>AI 智能工作台</h3>
+                            <p>支持自然语言智能选刊检索、征稿信息自动提取入库与多刊批量修改。</p>
+                        </div>
+                        <el-icon class="tile-arrow"><ArrowRight /></el-icon>
                     </div>
-                    <div class="tile-content">
-                        <h3>AI 智能工作台</h3>
-                        <p>支持自然语言智能选刊检索、征稿信息自动提取入库与多刊批量修改。</p>
-                    </div>
-                    <el-icon class="tile-arrow"><ArrowRight /></el-icon>
-                </div>
 
-                <div
-                    v-if="userStore.hasPermission('user:view')"
-                    class="nav-tile"
-                    @click="router.push('/system/user')"
-                >
-                    <div class="tile-icon success">
-                        <el-icon :size="22"><User /></el-icon>
+                    <div
+                        v-if="userStore.hasPermission('user:view')"
+                        class="nav-tile"
+                        @click="router.push('/system/user')"
+                    >
+                        <div class="tile-icon success">
+                            <el-icon :size="22"><User /></el-icon>
+                        </div>
+                        <div class="tile-content">
+                            <h3>团队账号管理</h3>
+                            <p>管理系统成员账号状态、重置密码与角色分配。</p>
+                        </div>
+                        <el-icon class="tile-arrow"><ArrowRight /></el-icon>
                     </div>
-                    <div class="tile-content">
-                        <h3>团队账号管理</h3>
-                        <p>管理系统成员账号状态、重置密码与角色分配。</p>
-                    </div>
-                    <el-icon class="tile-arrow"><ArrowRight /></el-icon>
-                </div>
 
-                <div
-                    v-if="userStore.hasPermission('role:view')"
-                    class="nav-tile"
-                    @click="router.push('/system/role')"
-                >
-                    <div class="tile-icon warning">
-                        <el-icon :size="22"><Lock /></el-icon>
+                    <div
+                        v-if="userStore.hasPermission('role:view')"
+                        class="nav-tile"
+                        @click="router.push('/system/role')"
+                    >
+                        <div class="tile-icon warning">
+                            <el-icon :size="22"><Lock /></el-icon>
+                        </div>
+                        <div class="tile-content">
+                            <h3>角色与权限配置</h3>
+                            <p>按业务岗位配置菜单访问与操作级功能权限。</p>
+                        </div>
+                        <el-icon class="tile-arrow"><ArrowRight /></el-icon>
                     </div>
-                    <div class="tile-content">
-                        <h3>角色与权限配置</h3>
-                        <p>按业务岗位配置菜单访问与操作级功能权限。</p>
-                    </div>
-                    <el-icon class="tile-arrow"><ArrowRight /></el-icon>
                 </div>
-            </div>
-        </el-card>
+            </el-card>
+
+            <!-- 右侧：个人工作备忘录 -->
+            <HomeMemoCard />
+        </div>
     </div>
 </template>
 
@@ -190,6 +196,7 @@ import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import useUserStore from '@/store/modules/user'
 import { reqPeriodicalList, reqCategorizeList } from '@/api/periodical'
+import HomeMemoCard from '@/components/HomeMemoCard/index.vue'
 
 defineOptions({
     name: 'Home',
@@ -511,9 +518,33 @@ onBeforeUnmount(() => {
     }
 }
 
+.workspace-split-grid {
+    display: grid;
+    grid-template-columns: minmax(420px, 44%) minmax(0, 1fr);
+    gap: 18px;
+    align-items: stretch;
+}
+
 .panel-card {
     border-radius: 12px;
     border: 1px solid #e2e8f0;
+
+    &.workspace-card {
+        display: flex;
+        flex-direction: column;
+
+        :deep(.el-card__header) {
+            padding: 15px 18px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        :deep(.el-card__body) {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+        }
+    }
 
     .panel-header {
         display: flex;
@@ -530,14 +561,14 @@ onBeforeUnmount(() => {
 
 .nav-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
 
     .nav-tile {
         display: flex;
-        align-items: center;
-        gap: 16px;
-        padding: 16px 18px;
+        align-items: flex-start;
+        gap: 14px;
+        padding: 18px 16px;
         border-radius: 10px;
         border: 1px solid #e2e8f0;
         background: #ffffff;
@@ -606,7 +637,20 @@ onBeforeUnmount(() => {
         .tile-arrow {
             color: #94a3b8;
             transition: all 0.2s ease;
+            margin-top: 2px;
         }
+    }
+}
+
+@media (max-width: 1200px) {
+    .workspace-split-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 640px) {
+    .nav-grid {
+        grid-template-columns: 1fr;
     }
 }
 </style>
