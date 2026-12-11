@@ -328,3 +328,36 @@ CREATE TABLE IF NOT EXISTS `user_memos` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='用户个人备忘录表';
 
 
+-- ==========================================
+-- 发票管理表
+-- ==========================================
+CREATE TABLE IF NOT EXISTS `invoices` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `title` varchar(200) NOT NULL COMMENT '发票抬头',
+  `tax_number` varchar(64) NOT NULL DEFAULT '' COMMENT '纳税人识别号(税号)',
+  `invoice_type` varchar(20) NOT NULL DEFAULT 'normal' COMMENT '发票类型：normal-普票，special-专票',
+  `content` varchar(500) NOT NULL COMMENT '开票内容',
+  `amount` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '开票金额(元)',
+  `tax_amount` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '税费(元)',
+  `remark` text COMMENT '备注说明',
+  `status` tinyint(1) NOT NULL DEFAULT 0 COMMENT '开票状态：0-待开票，1-已开票，2-已驳回',
+  `reject_reason` varchar(500) NOT NULL DEFAULT '' COMMENT '驳回原因',
+  `submitter_id` int unsigned NOT NULL COMMENT '提交人用户ID',
+  `submitter_name` varchar(64) NOT NULL DEFAULT '' COMMENT '提交人用户名',
+  `issuer_id` int unsigned NOT NULL DEFAULT 0 COMMENT '开票人用户ID',
+  `issuer_name` varchar(64) NOT NULL DEFAULT '' COMMENT '开票人用户名',
+  `issued_at` int NOT NULL DEFAULT 0 COMMENT '发票开具时间(Unix时间戳)',
+  `file_path` varchar(500) NOT NULL DEFAULT '' COMMENT '发票文件相对存储路径',
+  `file_name` varchar(255) NOT NULL DEFAULT '' COMMENT '发票原始文件名',
+  `file_ext` varchar(20) NOT NULL DEFAULT '' COMMENT '文件扩展名(pdf/png/jpg等)',
+  `file_size` bigint NOT NULL DEFAULT 0 COMMENT '文件字节大小',
+  `created_at` int NOT NULL DEFAULT 0 COMMENT '创建时间',
+  `updated_at` int NOT NULL DEFAULT 0 COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_invoices_status` (`status`),
+  KEY `idx_invoices_submitter` (`submitter_id`),
+  KEY `idx_invoices_created_at` (`created_at`),
+  KEY `idx_invoices_issued_at` (`issued_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='发票管理表';
+
+

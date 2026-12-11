@@ -6,6 +6,8 @@ import (
 	"periodical/conf"
 	aiApi "periodical/internal/apps/ai/api"
 	aiImpl "periodical/internal/apps/ai/impl"
+	invoiceApi "periodical/internal/apps/invoice/api"
+	invoiceImpl "periodical/internal/apps/invoice/impl"
 	memoApi "periodical/internal/apps/memo/api"
 	memoImpl "periodical/internal/apps/memo/impl"
 	periodicalApi "periodical/internal/apps/periodical/api"
@@ -38,6 +40,8 @@ func main() {
 	aiSvcImpl := aiImpl.NewAIImpl(periodicalSvc)
 	// user memo controller (首页用户个人备忘录，自动建表)
 	memoSvcImpl := memoImpl.NewMemoImpl()
+	// invoice controller (发票管理模块，自动建表与初始化上传目录)
+	invoiceSvcImpl := invoiceImpl.NewInvoiceImpl()
 
 	// 实例化各模块API Handler
 	pApi := periodicalApi.NewPeriodicalApiHandler(periodicalSvc)
@@ -46,9 +50,11 @@ func main() {
 	rApi := roleApi.NewRoleApiHandler(roleSvcImpl)
 	aApi := aiApi.NewAIApiHandler(aiSvcImpl)
 	mApi := memoApi.NewMemoApiHandler(memoSvcImpl)
+	invApi := invoiceApi.NewInvoiceApiHandler(invoiceSvcImpl)
 
 	// 启动http协议服务器，注册handler路由
 	r := gin.Default()
+	r.MaxMultipartMemory = 24 << 20 // 支持最大 20MB+ 发票文件上传
 
 	r.Use(cors.New(cors.Config{
 		AllowAllOrigins:  true,
@@ -61,8 +67,9 @@ func main() {
 	pApi.Registry(r, tokenSvcImpl) // 期刊 handler
 	uApi.Registry(r, tokenSvcImpl) // 用户 handler
 	rApi.Registry(r, tokenSvcImpl) // 角色与权限 handler
-	aApi.Registry(r, tokenSvcImpl) // AI Agent 与大模型管理 handler
-	mApi.Registry(r, tokenSvcImpl) // 个人工作备忘录 handler
+	aApi.Registry(r, tokenSvcImpl)   // AI Agent 与大模型管理 handler
+	mApi.Registry(r, tokenSvcImpl)   // 个人工作备忘录 handler
+	invApi.Registry(r, tokenSvcImpl) // 发票管理 handler
 
 	r.Run(conf.C().App.HttpAddr())
 }

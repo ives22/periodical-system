@@ -154,6 +154,21 @@
                     </div>
 
                     <div
+                        v-if="userStore.hasPermission('invoice:view')"
+                        class="nav-tile"
+                        @click="router.push('/invoice')"
+                    >
+                        <div class="tile-icon primary">
+                            <el-icon :size="22"><Tickets /></el-icon>
+                        </div>
+                        <div class="tile-content">
+                            <h3>发票管理</h3>
+                            <p>在线提交开票申请、财务上传电子发票（图片/PDF）与一键预览下载。</p>
+                        </div>
+                        <el-icon class="tile-arrow"><ArrowRight /></el-icon>
+                    </div>
+
+                    <div
                         v-if="userStore.hasPermission('user:view')"
                         class="nav-tile"
                         @click="router.push('/system/user')"

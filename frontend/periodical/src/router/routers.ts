@@ -57,6 +57,18 @@ export const constantRoute = [
                 },
             },
             {
+                path: '/invoice',
+                name: 'InvoiceManage',
+                component: () => import('@/views/invoice/index.vue'),
+                meta: {
+                    title: '发票管理',
+                    hidden: false,
+                    icon: 'Tickets',
+                    perm: 'invoice:view',
+                    keepAlive: true,
+                },
+            },
+            {
                 path: '/ai/workspace',
                 name: 'AiWorkspace',
                 component: () => import('@/views/ai/workspace/index.vue'),

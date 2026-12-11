@@ -48,7 +48,7 @@ func (t *Token) IsExpired() error {
 	duration := time.Since(t.ExpiredTime())
 	expiredSeconds := duration.Seconds()
 	if expiredSeconds > 0 {
-		return fmt.Errorf("token %s 过期了 %f秒", t.AccessToken, expiredSeconds)
+		return fmt.Errorf("登录状态已过期")
 	}
 	return nil
 }

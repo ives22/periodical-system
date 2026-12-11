@@ -1,3 +1,4 @@
 .DS_Store
 deploy/periodical
 deploy/backup/
+backend/uploads/

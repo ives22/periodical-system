@@ -59,6 +59,11 @@
                             />
                         </el-form-item>
 
+                        <div class="login-options">
+                            <el-checkbox v-model="rememberMe">记住密码</el-checkbox>
+                            <span class="remember-tip">下次登录自动填充账号与密码</span>
+                        </div>
+
                         <el-form-item class="submit-item">
                             <el-button
                                 type="primary"
@@ -78,12 +83,41 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElNotification } from 'element-plus'
 import { User, Lock } from '@element-plus/icons-vue'
 import { getTime } from '@/utils/date'
 import useUserStore from '@/store/modules/user'
+
+const CREDENTIAL_STORAGE_KEY = 'PERIODICAL_LOGIN_CREDENTIAL'
+
+const encodeSecret = (plain: string): string => {
+    try {
+        const bytes = new TextEncoder().encode(plain)
+        const xorBytes = bytes.map((b, idx) => b ^ ((0x5a + idx * 7) & 0xff))
+        let bin = ''
+        xorBytes.forEach((b) => {
+            bin += String.fromCharCode(b)
+        })
+        return btoa(bin)
+    } catch {
+        return ''
+    }
+}
+
+const decodeSecret = (cipher: string): string => {
+    try {
+        const bin = atob(cipher)
+        const bytes = new Uint8Array(bin.length)
+        for (let i = 0; i < bin.length; i++) {
+            bytes[i] = bin.charCodeAt(i) ^ ((0x5a + i * 7) & 0xff)
+        }
+        return new TextDecoder().decode(bytes)
+    } catch {
+        return ''
+    }
+}
 
 const userStore = useUserStore()
 const router = useRouter()
@@ -91,10 +125,50 @@ const route = useRoute()
 
 const loginFormRef = ref()
 const loading = ref(false)
+const rememberMe = ref(false)
 
 const loginForm = reactive({
     username: '',
     password: ''
+})
+
+const restoreRememberedCredential = () => {
+    try {
+        const raw = localStorage.getItem(CREDENTIAL_STORAGE_KEY)
+        if (!raw) return
+        const parsed = JSON.parse(raw)
+        if (parsed && parsed.username && parsed.secret) {
+            const pwd = decodeSecret(parsed.secret)
+            if (pwd) {
+                loginForm.username = String(parsed.username)
+                loginForm.password = pwd
+                rememberMe.value = true
+            }
+        }
+    } catch {
+        localStorage.removeItem(CREDENTIAL_STORAGE_KEY)
+    }
+}
+
+const persistOrClearCredential = () => {
+    if (rememberMe.value) {
+        const secret = encodeSecret(loginForm.password)
+        if (secret) {
+            localStorage.setItem(
+                CREDENTIAL_STORAGE_KEY,
+                JSON.stringify({
+                    username: loginForm.username,
+                    secret,
+                }),
+            )
+        }
+    } else {
+        localStorage.removeItem(CREDENTIAL_STORAGE_KEY)
+    }
+}
+
+onMounted(() => {
+    restoreRememberedCredential()
 })
 
 const loginRules = {
@@ -117,6 +191,7 @@ const handleLogin = () => {
         try {
             loading.value = true
             await userStore.userLogin(loginForm)
+            persistOrClearCredential()
             const redirect = route.query.redirect as string
             router.push(redirect || '/')
             ElNotification({
@@ -318,8 +393,26 @@ const handleLogin = () => {
                 padding-bottom: 6px;
             }
 
+            .login-options {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                margin-top: -4px;
+                margin-bottom: 4px;
+
+                :deep(.el-checkbox__label) {
+                    font-size: 13px;
+                    color: #475569;
+                }
+
+                .remember-tip {
+                    font-size: 12px;
+                    color: #94a3b8;
+                }
+            }
+
             .submit-item {
-                margin-top: 28px;
+                margin-top: 20px;
             }
 
             .login-button {

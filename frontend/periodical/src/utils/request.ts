@@ -26,12 +26,13 @@ request.interceptors.request.use((config) => {
 request.interceptors.response.use(
     (response) => {
         const res = response.data
-        // 统一拦截未授权或Token失效
+        // 统一拦截未授权或Token失效：静默清理状态并直接跳转登录页
         if (res.code === 401 || res.code === 402) {
             const userStore = useUserStore()
             userStore.clearUserInfo()
-            ElMessage.error(res.msg || '登录状态已过期，请重新登录')
-            router.push('/login')
+            if (router.currentRoute.value.path !== '/login') {
+                router.push('/login')
+            }
         } else if (res.code === 403) {
             ElMessage.error(res.msg || '无权限执行此操作')
         }

@@ -1188,10 +1188,8 @@ const getCategorizeList = async () => {
                 console.log(111)
             }
         }
-    } else if (result.code == 402) {
-        ElMessage.error('token已失效，请重新登录')
-        await userStore.userLogout()
-        router.push("/login")
+    } else if (result.code == 401 || result.code == 402) {
+        // 统一由 request 拦截器静默跳转登录页
     } else {
         ElMessage.error('获取分类列表失败')
     }
@@ -1515,11 +1513,6 @@ const getPeriodicalList = async () => {
         if (result.code == 200) {
             periodicalArr.value = result.data.items
             total.value = result.data.total || 0
-        }
-        if (result.code == 402) {
-            ElMessage.error('token已失效，请重新登录')
-            await userStore.userLogout()
-            router.push("/login")
         }
     } finally {
         tableLoading.value = false

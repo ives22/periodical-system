@@ -101,6 +101,14 @@ func (i *RoleImpl) bootstrap() error {
 		{Id: 20, ParentId: 19, Name: "AI 对话与智能助手", Code: "ai:chat", Type: role.PERM_TYPE_BUTTON, Sort: 1, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
 		{Id: 21, ParentId: 8, Name: "AI 模型与审计管理", Code: "ai:config", Type: role.PERM_TYPE_MENU, Sort: 3, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
 		{Id: 22, ParentId: 21, Name: "全员对话审计查看", Code: "ai:audit", Type: role.PERM_TYPE_BUTTON, Sort: 1, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 23, ParentId: 0, Name: "发票管理", Code: "invoice:view", Type: role.PERM_TYPE_MENU, Sort: 4, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 24, ParentId: 23, Name: "查看发票列表与详情", Code: "invoice:query", Type: role.PERM_TYPE_BUTTON, Sort: 1, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 25, ParentId: 23, Name: "查看全员发票记录", Code: "invoice:view_all", Type: role.PERM_TYPE_BUTTON, Sort: 2, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 26, ParentId: 23, Name: "新增开票申请", Code: "invoice:create", Type: role.PERM_TYPE_BUTTON, Sort: 3, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 27, ParentId: 23, Name: "编辑发票信息", Code: "invoice:update", Type: role.PERM_TYPE_BUTTON, Sort: 4, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 28, ParentId: 23, Name: "开票上传与驳回", Code: "invoice:upload", Type: role.PERM_TYPE_BUTTON, Sort: 5, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 29, ParentId: 23, Name: "预览与下载发票", Code: "invoice:download", Type: role.PERM_TYPE_BUTTON, Sort: 6, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 30, ParentId: 23, Name: "删除开票申请", Code: "invoice:delete", Type: role.PERM_TYPE_BUTTON, Sort: 7, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
 	}
 
 	for _, p := range defaultPerms {
@@ -113,6 +121,12 @@ func (i *RoleImpl) bootstrap() error {
 				_ = i.db.Exec("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (1, ?), (2, ?), (3, ?)", p.Id, p.Id, p.Id).Error
 			} else if p.Id == 21 || p.Id == 22 {
 				_ = i.db.Exec("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (3, ?)", p.Id).Error
+			} else if p.Id == 23 || p.Id == 24 || p.Id == 26 || p.Id == 27 || p.Id == 29 || p.Id == 30 {
+				// 发票基础提交与查看下载权限：默认赋予管理员(1)、普通用户/角色A(2)、超级管理员(3)
+				_ = i.db.Exec("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (1, ?), (2, ?), (3, ?)", p.Id, p.Id, p.Id).Error
+			} else if p.Id == 25 || p.Id == 28 {
+				// 查看全员发票 & 开票上传驳回权限：默认赋予管理员(1)与超级管理员(3)，财务角色可在后台按需勾选
+				_ = i.db.Exec("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (1, ?), (3, ?)", p.Id, p.Id).Error
 			}
 		}
 	}

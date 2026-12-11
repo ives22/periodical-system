@@ -10,6 +10,7 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./backend/etc/config.yaml:/app/etc/config.yaml:ro
+      - ./data/uploads:/app/uploads
     networks:
       - mysql_default
     logging:
