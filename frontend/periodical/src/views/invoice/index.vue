@@ -1,15 +1,15 @@
 <template>
     <div class="invoice-page">
-        <!-- 顶部 KPI 汇总统计条 -->
-        <el-row :gutter="14" class="summary-row">
-            <el-col :xs="12" :sm="12" :md="6">
+        <!-- 顶部 KPI 汇总统计条 + 右侧公司公账信息卡 -->
+        <div class="top-overview-grid">
+            <div class="summary-grid">
                 <div
                     class="summary-card clickable"
                     :class="{ active: searchForm.status === INVOICE_STATUS_PENDING }"
                     @click="toggleStatusQuickFilter(INVOICE_STATUS_PENDING)"
                 >
                     <div class="sum-icon amber">
-                        <el-icon :size="20"><Clock /></el-icon>
+                        <el-icon :size="18"><Clock /></el-icon>
                     </div>
                     <div class="sum-body">
                         <span class="sum-label">待开票申请</span>
@@ -19,16 +19,14 @@
                         </div>
                     </div>
                 </div>
-            </el-col>
 
-            <el-col :xs="12" :sm="12" :md="6">
                 <div
                     class="summary-card clickable"
                     :class="{ active: searchForm.status === INVOICE_STATUS_ISSUED }"
                     @click="toggleStatusQuickFilter(INVOICE_STATUS_ISSUED)"
                 >
                     <div class="sum-icon emerald">
-                        <el-icon :size="20"><CircleCheckFilled /></el-icon>
+                        <el-icon :size="18"><CircleCheckFilled /></el-icon>
                     </div>
                     <div class="sum-body">
                         <span class="sum-label">已开具发票</span>
@@ -38,38 +36,83 @@
                         </div>
                     </div>
                 </div>
-            </el-col>
 
-            <el-col :xs="12" :sm="12" :md="6">
                 <div class="summary-card">
                     <div class="sum-icon blue">
-                        <el-icon :size="20"><Tickets /></el-icon>
+                        <el-icon :size="18"><Tickets /></el-icon>
                     </div>
                     <div class="sum-body">
-                        <span class="sum-label">筛选开票总金额</span>
+                        <span class="sum-label">本月开票总金额（{{ currentMonthLabel }}）</span>
                         <div class="sum-val-row">
                             <span class="sum-currency">¥</span>
                             <span class="sum-val">{{ formatMoney(summary.total_amount) }}</span>
                         </div>
                     </div>
                 </div>
-            </el-col>
 
-            <el-col :xs="12" :sm="12" :md="6">
                 <div class="summary-card">
                     <div class="sum-icon indigo">
-                        <el-icon :size="20"><Coin /></el-icon>
+                        <el-icon :size="18"><Coin /></el-icon>
                     </div>
                     <div class="sum-body">
-                        <span class="sum-label">筛选税费总额</span>
+                        <span class="sum-label">本月税费总额（{{ currentMonthLabel }}）</span>
                         <div class="sum-val-row">
                             <span class="sum-currency">¥</span>
                             <span class="sum-val">{{ formatMoney(summary.total_tax_amount) }}</span>
                         </div>
                     </div>
                 </div>
-            </el-col>
-        </el-row>
+            </div>
+
+            <!-- 公司开票/公账信息卡 -->
+            <div class="company-account-card">
+                <div class="account-header">
+                    <div class="account-title">
+                        <span class="account-dot"></span>
+                        <span>公司公账 / 开票收款信息</span>
+                    </div>
+                    <button type="button" class="copy-all-btn" @click="handleCopyCompanyAccount">
+                        <el-icon :size="12"><CopyDocument /></el-icon>
+                        <span>一键复制</span>
+                    </button>
+                </div>
+                <div class="account-rows">
+                    <div class="account-row">
+                        <span class="acc-k">户　名</span>
+                        <span class="acc-v">{{ COMPANY_BILLING_INFO.accountName }}</span>
+                        <el-icon
+                            class="acc-copy"
+                            title="复制户名"
+                            @click="handleCopyText('户名', COMPANY_BILLING_INFO.accountName)"
+                        >
+                            <CopyDocument />
+                        </el-icon>
+                    </div>
+                    <div class="account-row">
+                        <span class="acc-k">账　号</span>
+                        <span class="acc-v mono-text">{{ COMPANY_BILLING_INFO.accountNumber }}</span>
+                        <el-icon
+                            class="acc-copy"
+                            title="复制账号"
+                            @click="handleCopyText('账号', COMPANY_BILLING_INFO.accountNumber)"
+                        >
+                            <CopyDocument />
+                        </el-icon>
+                    </div>
+                    <div class="account-row">
+                        <span class="acc-k">开户行</span>
+                        <span class="acc-v" :title="COMPANY_BILLING_INFO.bankName">{{ COMPANY_BILLING_INFO.bankName }}</span>
+                        <el-icon
+                            class="acc-copy"
+                            title="复制开户行"
+                            @click="handleCopyText('开户行', COMPANY_BILLING_INFO.bankName)"
+                        >
+                            <CopyDocument />
+                        </el-icon>
+                    </div>
+                </div>
+            </div>
+        </div>
 
         <!-- 主面板：筛选 + 表格 -->
         <el-card shadow="never" class="main-card">
@@ -131,6 +174,13 @@
                     </el-button>
                     <el-button @click="handleReset">重置</el-button>
                 </div>
+            </div>
+
+            <!-- 开票注意事项说明 -->
+            <div class="invoice-notice-bar">
+                <el-icon class="notice-icon" :size="16"><WarningFilled /></el-icon>
+                <span class="notice-label">注意事项：</span>
+                <span class="notice-text">发票开出后无法更改，如需注销不退税费，开之前再三说清楚！</span>
             </div>
 
             <!-- 表格工具栏（与期刊管理页面保持一致） -->
@@ -747,6 +797,7 @@ import {
     ZoomIn,
     Download,
     Delete,
+    WarningFilled,
 } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import useUserStore from '@/store/modules/user'
@@ -875,6 +926,28 @@ const handleCopyText = async (label: string, text: string) => {
     const ok = await copyTextToClipboard(text)
     if (ok) {
         ElMessage.success(`已复制${label}`)
+    } else {
+        ElMessage.error('复制失败')
+    }
+}
+
+const COMPANY_BILLING_INFO = {
+    accountName: '成都聚研齐贤文化传播有限公司',
+    accountNumber: '51050110834500000093',
+    bankName: '建设银行天仁路支行105651005608中国建设银行成都第8支行',
+}
+
+const currentMonthLabel = `${dayjs().month() + 1}月`
+
+const handleCopyCompanyAccount = async () => {
+    const fullText = [
+        `户名：${COMPANY_BILLING_INFO.accountName}`,
+        `帐号：${COMPANY_BILLING_INFO.accountNumber}`,
+        `开户行：${COMPANY_BILLING_INFO.bankName}`,
+    ].join('\n')
+    const ok = await copyTextToClipboard(fullText)
+    if (ok) {
+        ElMessage.success('已复制公司公账收款信息')
     } else {
         ElMessage.error('复制失败')
     }
@@ -1201,15 +1274,26 @@ onBeforeUnmount(() => {
     gap: 16px;
 }
 
-.summary-row {
+.top-overview-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(420px, 1fr);
+    gap: 14px;
+    align-items: stretch;
+}
+
+.summary-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+
     .summary-card {
         background: #ffffff;
         border: 1px solid #e2e8f0;
         border-radius: 12px;
-        padding: 16px 18px;
+        padding: 14px 15px;
         display: flex;
         align-items: center;
-        gap: 14px;
+        gap: 12px;
         transition: all 0.2s ease;
 
         &.clickable {
@@ -1228,8 +1312,8 @@ onBeforeUnmount(() => {
         }
 
         .sum-icon {
-            width: 44px;
-            height: 44px;
+            width: 40px;
+            height: 40px;
             border-radius: 10px;
             display: flex;
             align-items: center;
@@ -1258,11 +1342,13 @@ onBeforeUnmount(() => {
             display: flex;
             flex-direction: column;
             gap: 2px;
+            min-width: 0;
 
             .sum-label {
                 font-size: 12px;
                 color: #64748b;
                 font-weight: 500;
+                white-space: nowrap;
             }
 
             .sum-val-row {
@@ -1271,13 +1357,13 @@ onBeforeUnmount(() => {
                 gap: 3px;
 
                 .sum-currency {
-                    font-size: 14px;
+                    font-size: 13px;
                     font-weight: 600;
                     color: #334155;
                 }
 
                 .sum-val {
-                    font-size: 20px;
+                    font-size: 18px;
                     font-weight: 700;
                     color: #0f172a;
                     font-variant-numeric: tabular-nums;
@@ -1289,6 +1375,116 @@ onBeforeUnmount(() => {
                 }
             }
         }
+    }
+}
+
+.company-account-card {
+    background: linear-gradient(135deg, #ffffff 0%, #f8fbff 100%);
+    border: 1px solid #dbeafe;
+    border-radius: 12px;
+    padding: 11px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+
+    .account-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+
+        .account-title {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12.5px;
+            font-weight: 700;
+            color: #1e3a8a;
+
+            .account-dot {
+                width: 7px;
+                height: 7px;
+                border-radius: 50%;
+                background: #2563eb;
+            }
+        }
+
+        .copy-all-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 9px;
+            border-radius: 6px;
+            border: 1px solid #bfdbfe;
+            background: #eff6ff;
+            color: #1d4ed8;
+            font-size: 11.5px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+
+            &:hover {
+                background: #2563eb;
+                border-color: #2563eb;
+                color: #ffffff;
+            }
+        }
+    }
+
+    .account-rows {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+
+        .account-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            line-height: 1.45;
+            min-width: 0;
+
+            .acc-k {
+                color: #64748b;
+                font-weight: 500;
+                flex-shrink: 0;
+                width: 42px;
+            }
+
+            .acc-v {
+                color: #0f172a;
+                font-weight: 500;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                flex: 1;
+            }
+
+            .acc-copy {
+                color: #94a3b8;
+                cursor: pointer;
+                flex-shrink: 0;
+                font-size: 13px;
+                transition: color 0.15s ease;
+
+                &:hover {
+                    color: #2563eb;
+                }
+            }
+        }
+    }
+}
+
+@media (max-width: 1440px) {
+    .top-overview-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 900px) {
+    .summary-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
@@ -1333,6 +1529,34 @@ onBeforeUnmount(() => {
             width: 240px;
             max-width: 240px;
         }
+    }
+}
+
+.invoice-notice-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 14px;
+    margin-bottom: 14px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #92400e;
+
+    .notice-icon {
+        color: #d97706;
+        flex-shrink: 0;
+    }
+
+    .notice-label {
+        font-weight: 700;
+        flex-shrink: 0;
+    }
+
+    .notice-text {
+        font-weight: 500;
     }
 }
 

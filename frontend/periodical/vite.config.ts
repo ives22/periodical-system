@@ -51,6 +51,7 @@ export default defineConfig(({ command, mode }) => {
       }
     },
     server: {
+      port: 5178,
       //代理跨域
       proxy: {
         [env.VITE_APP_BASE_API]: {

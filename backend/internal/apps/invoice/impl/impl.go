@@ -175,11 +175,27 @@ func (i *InvoiceImpl) QueryInvoices(ctx context.Context, req *invoice.QueryInvoi
 		listQuery = listQuery.Where("status = ?", *req.Status)
 	}
 
+	// 当月开票金额与税费汇总：始终统计当前自然月有效记录（排除已驳回），不受任何搜索/筛选条件影响
+	now := time.Now()
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).Unix()
+	nextMonthStart := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, now.Location()).Unix()
+
+	monthQuery := i.db.WithContext(ctx).Model(&invoice.Invoice{})
+	if !req.CanViewAll {
+		monthQuery = monthQuery.Where("submitter_id = ?", req.CurrentUserID)
+	}
+	monthQuery = monthQuery.
+		Where("status != ?", invoice.StatusRejected).
+		Where(
+			"((issued_at > 0 AND issued_at >= ? AND issued_at < ?) OR (issued_at = 0 AND created_at >= ? AND created_at < ?))",
+			monthStart, nextMonthStart, monthStart, nextMonthStart,
+		)
+
 	var moneySum struct {
 		TotalAmount    float64
 		TotalTaxAmount float64
 	}
-	_ = listQuery.Session(&gorm.Session{}).
+	_ = monthQuery.
 		Select("COALESCE(SUM(amount), 0) as total_amount, COALESCE(SUM(tax_amount), 0) as total_tax_amount").
 		Scan(&moneySum).Error
 	summary.TotalAmount = roundMoney(moneySum.TotalAmount)
