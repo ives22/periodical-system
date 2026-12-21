@@ -109,6 +109,14 @@ func (i *RoleImpl) bootstrap() error {
 		{Id: 28, ParentId: 23, Name: "开票上传与驳回", Code: "invoice:upload", Type: role.PERM_TYPE_BUTTON, Sort: 5, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
 		{Id: 29, ParentId: 23, Name: "预览与下载发票", Code: "invoice:download", Type: role.PERM_TYPE_BUTTON, Sort: 6, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
 		{Id: 30, ParentId: 23, Name: "删除开票申请", Code: "invoice:delete", Type: role.PERM_TYPE_BUTTON, Sort: 7, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 31, ParentId: 0, Name: "退款申请", Code: "refund:view", Type: role.PERM_TYPE_MENU, Sort: 5, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 32, ParentId: 31, Name: "查看退款列表与详情", Code: "refund:query", Type: role.PERM_TYPE_BUTTON, Sort: 1, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 33, ParentId: 31, Name: "查看全员退款记录", Code: "refund:view_all", Type: role.PERM_TYPE_BUTTON, Sort: 2, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 34, ParentId: 31, Name: "新增退款申请", Code: "refund:create", Type: role.PERM_TYPE_BUTTON, Sort: 3, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 35, ParentId: 31, Name: "编辑退款申请", Code: "refund:update", Type: role.PERM_TYPE_BUTTON, Sort: 4, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 36, ParentId: 31, Name: "退款打款与驳回", Code: "refund:process", Type: role.PERM_TYPE_BUTTON, Sort: 5, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 37, ParentId: 31, Name: "预览与下载凭证", Code: "refund:download", Type: role.PERM_TYPE_BUTTON, Sort: 6, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
+		{Id: 38, ParentId: 31, Name: "删除退款申请", Code: "refund:delete", Type: role.PERM_TYPE_BUTTON, Sort: 7, Meta: &common.Meta{CreatedAt: now, UpdatedAt: now}},
 	}
 
 	for _, p := range defaultPerms {
@@ -126,6 +134,12 @@ func (i *RoleImpl) bootstrap() error {
 				_ = i.db.Exec("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (1, ?), (2, ?), (3, ?)", p.Id, p.Id, p.Id).Error
 			} else if p.Id == 25 || p.Id == 28 {
 				// 查看全员发票 & 开票上传驳回权限：默认赋予管理员(1)与超级管理员(3)，财务角色可在后台按需勾选
+				_ = i.db.Exec("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (1, ?), (3, ?)", p.Id, p.Id).Error
+			} else if p.Id == 31 || p.Id == 32 || p.Id == 34 || p.Id == 35 || p.Id == 37 || p.Id == 38 {
+				// 退款基础提交与查看下载权限：默认赋予管理员(1)、普通用户/角色A(2)、超级管理员(3)
+				_ = i.db.Exec("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (1, ?), (2, ?), (3, ?)", p.Id, p.Id, p.Id).Error
+			} else if p.Id == 33 || p.Id == 36 {
+				// 查看全员退款 & 财务打款驳回权限：默认赋予管理员(1)与超级管理员(3)
 				_ = i.db.Exec("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (1, ?), (3, ?)", p.Id, p.Id).Error
 			}
 		}

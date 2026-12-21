@@ -169,6 +169,21 @@
                     </div>
 
                     <div
+                        v-if="userStore.hasPermission('refund:view')"
+                        class="nav-tile"
+                        @click="router.push('/refund')"
+                    >
+                        <div class="tile-icon rose">
+                            <el-icon :size="22"><Wallet /></el-icon>
+                        </div>
+                        <div class="tile-content">
+                            <h3>退款申请</h3>
+                            <p>提交文章退款与收款码、财务扫码打款并上传凭证，全流程闭环追踪。</p>
+                        </div>
+                        <el-icon class="tile-arrow"><ArrowRight /></el-icon>
+                    </div>
+
+                    <div
                         v-if="userStore.hasPermission('user:view')"
                         class="nav-tile"
                         @click="router.push('/system/user')"
@@ -629,6 +644,11 @@ onBeforeUnmount(() => {
             &.warning {
                 background: #fffbeb;
                 color: #d97706;
+            }
+
+            &.rose {
+                background: #fff1f2;
+                color: #e11d48;
             }
         }
 

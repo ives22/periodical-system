@@ -361,3 +361,40 @@ CREATE TABLE IF NOT EXISTS `invoices` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='发票管理表';
 
 
+-- ==========================================
+-- 退款申请表
+-- ==========================================
+CREATE TABLE IF NOT EXISTS `refunds` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `article_info` varchar(500) NOT NULL COMMENT '文章信息(标题/作者/目标期刊等)',
+  `refund_amount` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '退款金额(元)',
+  `refund_channel` varchar(20) NOT NULL DEFAULT 'wechat' COMMENT '退款方式：wechat/alipay/bank/other',
+  `payee_name` varchar(64) NOT NULL DEFAULT '' COMMENT '收款人姓名',
+  `refund_account` varchar(255) NOT NULL DEFAULT '' COMMENT '退款账号文本(支付宝号/银行卡及开户行等)',
+  `refund_reason` varchar(255) NOT NULL DEFAULT '' COMMENT '退款原因',
+  `remark` text COMMENT '备注说明',
+  `status` tinyint(1) NOT NULL DEFAULT 0 COMMENT '状态：0-待退款，1-已退款，2-已驳回',
+  `reject_reason` varchar(500) NOT NULL DEFAULT '' COMMENT '驳回原因',
+  `submitter_id` int unsigned NOT NULL COMMENT '提交人用户ID',
+  `submitter_name` varchar(64) NOT NULL DEFAULT '' COMMENT '提交人用户名',
+  `processor_id` int unsigned NOT NULL DEFAULT 0 COMMENT '财务处理人ID',
+  `processor_name` varchar(64) NOT NULL DEFAULT '' COMMENT '财务处理人用户名',
+  `refunded_at` int NOT NULL DEFAULT 0 COMMENT '实际退款时间(Unix时间戳)',
+  `qrcode_file_path` varchar(500) NOT NULL DEFAULT '' COMMENT '收款码图片存储路径',
+  `qrcode_file_name` varchar(255) NOT NULL DEFAULT '' COMMENT '收款码原始文件名',
+  `qrcode_file_ext` varchar(20) NOT NULL DEFAULT '' COMMENT '收款码扩展名',
+  `qrcode_file_size` bigint NOT NULL DEFAULT 0 COMMENT '收款码字节大小',
+  `voucher_file_path` varchar(500) NOT NULL DEFAULT '' COMMENT '打款凭证存储路径',
+  `voucher_file_name` varchar(255) NOT NULL DEFAULT '' COMMENT '打款凭证原始文件名',
+  `voucher_file_ext` varchar(20) NOT NULL DEFAULT '' COMMENT '打款凭证扩展名',
+  `voucher_file_size` bigint NOT NULL DEFAULT 0 COMMENT '打款凭证字节大小',
+  `created_at` int NOT NULL DEFAULT 0 COMMENT '创建时间',
+  `updated_at` int NOT NULL DEFAULT 0 COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_refunds_status` (`status`),
+  KEY `idx_refunds_submitter` (`submitter_id`),
+  KEY `idx_refunds_created_at` (`created_at`),
+  KEY `idx_refunds_refunded_at` (`refunded_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='退款申请表';
+
+

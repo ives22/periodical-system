@@ -182,12 +182,15 @@
                         <div class="direction-header">
                             <div class="direction-title">复合影响因子</div>
                         </div>
-                        <el-radio-group v-model="compositeImpactFactor" class="direction-group"
-                            @change="handleCompositeImpactFactorChange">
-                            <el-radio :value="0">0以上</el-radio>
-                            <el-radio :value="0.3">0.3以上</el-radio>
-                            <el-radio :value="0.5">0.5以上</el-radio>
-                        </el-radio-group>
+                        <el-checkbox-group
+                            :model-value="compositeImpactFactor !== null ? [compositeImpactFactor] : []"
+                            class="direction-group"
+                            @change="handleCompositeImpactFactorChange"
+                        >
+                            <el-checkbox :value="0" class="direction-item">0以上</el-checkbox>
+                            <el-checkbox :value="0.3" class="direction-item">0.3以上</el-checkbox>
+                            <el-checkbox :value="0.5" class="direction-item">0.5以上</el-checkbox>
+                        </el-checkbox-group>
                     </div>
 
                     <!-- 隐藏状态筛选（仅具备编辑权限的管理员可见） -->
@@ -212,19 +215,19 @@
                             <el-col :xs="24" :sm="12" :md="6">
                                 <el-form-item label="期刊名称" prop="name">
                                     <el-input v-model="searchForm.name" placeholder="搜索期刊名称..." clearable
-                                        prefix-icon="Search" @keyup.enter="handleSearch" />
+                                        prefix-icon="Search" @blur="trimSearchField('name')" @keyup.enter="handleSearch" />
                                 </el-form-item>
                             </el-col>
                             <el-col :xs="24" :sm="12" :md="6">
                                 <el-form-item label="主办单位" prop="sponsor">
                                     <el-input v-model="searchForm.organization" placeholder="输入主办单位..." clearable
-                                        @keyup.enter="handleSearch" />
+                                        @blur="trimSearchField('organization')" @keyup.enter="handleSearch" />
                                 </el-form-item>
                             </el-col>
                             <el-col :xs="24" :sm="12" :md="6">
                                 <el-form-item label="主管单位" prop="supervisor">
                                     <el-input v-model="searchForm.competent_unit" placeholder="输入主管单位..." clearable
-                                        @keyup.enter="handleSearch" />
+                                        @blur="trimSearchField('competent_unit')" @keyup.enter="handleSearch" />
                                 </el-form-item>
                             </el-col>
 
@@ -248,19 +251,19 @@
                                 <el-col :xs="24" :sm="12" :md="6">
                                     <el-form-item label="国内刊号" prop="domestic_number">
                                         <el-input v-model="searchForm.domestic_number" placeholder="如：23-1558/C" clearable
-                                            @keyup.enter="handleSearch" />
+                                            @blur="trimSearchField('domestic_number')" @keyup.enter="handleSearch" />
                                     </el-form-item>
                                 </el-col>
                                 <el-col :xs="24" :sm="12" :md="6">
                                     <el-form-item label="国际刊号" prop="international_number">
                                         <el-input v-model="searchForm.international_number" placeholder="如：1674-7879"
-                                            clearable @keyup.enter="handleSearch" />
+                                            clearable @blur="trimSearchField('international_number')" @keyup.enter="handleSearch" />
                                     </el-form-item>
                                 </el-col>
                                 <el-col :xs="24" :sm="12" :md="6">
                                     <el-form-item label="栏目设置" prop="column_setting">
                                         <el-input v-model="searchForm.column_setting" placeholder="搜索栏目关键字..." clearable
-                                            @keyup.enter="handleSearch" />
+                                            @blur="trimSearchField('column_setting')" @keyup.enter="handleSearch" />
                                     </el-form-item>
                                 </el-col>
                             </el-row>
@@ -1120,11 +1123,15 @@ const handleInvoiceChange = (value: boolean) => {
     handleSearch(); // 假设您有一个搜索函数
 }
 
-// 复合影响因子选项
-const handleCompositeImpactFactorChange = (value: number) => {
-    console.log('选择的复合影响因子:', value);
-    // 这里可以调用搜索函数或其他操作
-    handleSearch(); // 假设您有一个搜索函数
+// 复合影响因子选项（复选框样式，支持再次点击取消勾选，不同阈值互斥单选）
+const handleCompositeImpactFactorChange = (values: (string | number | boolean)[]) => {
+    const nums = values.map((v) => Number(v))
+    if (nums.length === 0) {
+        compositeImpactFactor.value = null
+    } else {
+        compositeImpactFactor.value = nums[nums.length - 1]
+    }
+    handleSearch()
 }
 
 // 隐藏状态筛选变化
@@ -1225,8 +1232,32 @@ const periodicalBatchOptions = [
     { label: '第二批次', value: 2 }
 ]
 
+const SEARCH_TEXT_FIELDS = [
+    'name',
+    'organization',
+    'competent_unit',
+    'domestic_number',
+    'international_number',
+    'column_setting',
+] as const
+
+type SearchTextField = (typeof SEARCH_TEXT_FIELDS)[number]
+
+// 单个搜索框失焦时自动去除首尾空格
+const trimSearchField = (field: SearchTextField) => {
+    if (typeof searchForm[field] === 'string') {
+        searchForm[field] = searchForm[field].trim()
+    }
+}
+
+// 统一去除全部搜索框首尾空格
+const trimAllSearchFields = () => {
+    SEARCH_TEXT_FIELDS.forEach((field) => trimSearchField(field))
+}
+
 // 搜索表单处理函数
 const handleSearch = () => {
+    trimAllSearchFields()
     currentPage.value = 1
     periodicalListParams.publish_month = searchForm.publish_month
     periodicalListParams.publish_period = searchForm.publish_period
@@ -1504,6 +1535,7 @@ const deletePeriodical = async (id: number) => {
 const getPeriodicalList = async () => {
     tableLoading.value = true
     try {
+        trimAllSearchFields()
         periodicalListParams.page_size = pageSize.value
         periodicalListParams.page_number = currentPage.value
         // 添加搜索条件

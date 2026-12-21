@@ -69,6 +69,18 @@ export const constantRoute = [
                 },
             },
             {
+                path: '/refund',
+                name: 'RefundManage',
+                component: () => import('@/views/refund/index.vue'),
+                meta: {
+                    title: '退款申请',
+                    hidden: false,
+                    icon: 'Wallet',
+                    perm: 'refund:view',
+                    keepAlive: true,
+                },
+            },
+            {
                 path: '/ai/workspace',
                 name: 'AiWorkspace',
                 component: () => import('@/views/ai/workspace/index.vue'),

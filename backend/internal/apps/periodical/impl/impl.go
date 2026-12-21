@@ -6,6 +6,7 @@ import (
 	"log"
 	"periodical/conf"
 	"periodical/internal/apps/periodical"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -179,27 +180,27 @@ func (i *PeriodicalImpl) QueryPeriodical(ctx context.Context, req *periodical.Qu
 	} else if req.IsHidden == 2 {
 		query = query.Where("periodicals.is_hidden = 0")
 	}
-	if req.Name != "" {
-		query = query.Where("periodicals.name like ?", "%"+req.Name+"%")
+	if name := strings.TrimSpace(req.Name); name != "" {
+		query = query.Where("periodicals.name like ?", "%"+name+"%")
 	}
 	if req.PublishTimeStart != "" && req.PublishTimeEnd != "" {
 		//query = query.Where("periodicals.publication_time > ?", req.PublishTime)
 		query = query.Where("periodicals.publication_time BETWEEN ? AND ? ", req.PublishTimeStart, req.PublishTimeEnd)
 	}
-	if req.DomesticNumber != "" {
-		query = query.Where("periodicals.domestic_number like ?", "%"+req.DomesticNumber+"%")
+	if domesticNumber := strings.TrimSpace(req.DomesticNumber); domesticNumber != "" {
+		query = query.Where("periodicals.domestic_number like ?", "%"+domesticNumber+"%")
 	}
-	if req.InternationalNumber != "" {
-		query = query.Where("periodicals.international_number like ?", "%"+req.InternationalNumber+"%")
+	if internationalNumber := strings.TrimSpace(req.InternationalNumber); internationalNumber != "" {
+		query = query.Where("periodicals.international_number like ?", "%"+internationalNumber+"%")
 	}
-	if req.CompetentUnit != "" {
-		query = query.Where("periodicals.competent_unit like ?", "%"+req.CompetentUnit+"%")
+	if competentUnit := strings.TrimSpace(req.CompetentUnit); competentUnit != "" {
+		query = query.Where("periodicals.competent_unit like ?", "%"+competentUnit+"%")
 	}
-	if req.Organization != "" {
-		query = query.Where("periodicals.organization like ?", "%"+req.Organization+"%")
+	if organization := strings.TrimSpace(req.Organization); organization != "" {
+		query = query.Where("periodicals.organization like ?", "%"+organization+"%")
 	}
-	if req.ColumnSetting != "" {
-		query = query.Where("periodicals.column_setting like ?", "%"+req.ColumnSetting+"%")
+	if columnSetting := strings.TrimSpace(req.ColumnSetting); columnSetting != "" {
+		query = query.Where("periodicals.column_setting like ?", "%"+columnSetting+"%")
 	}
 
 	// 复合影响因子查询

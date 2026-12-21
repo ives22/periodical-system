@@ -12,6 +12,8 @@ import (
 	memoImpl "periodical/internal/apps/memo/impl"
 	periodicalApi "periodical/internal/apps/periodical/api"
 	periodicalImpl "periodical/internal/apps/periodical/impl"
+	refundApi "periodical/internal/apps/refund/api"
+	refundImpl "periodical/internal/apps/refund/impl"
 	roleApi "periodical/internal/apps/role/api"
 	roleImpl "periodical/internal/apps/role/impl"
 	"periodical/internal/apps/token/api"
@@ -42,6 +44,8 @@ func main() {
 	memoSvcImpl := memoImpl.NewMemoImpl()
 	// invoice controller (发票管理模块，自动建表与初始化上传目录)
 	invoiceSvcImpl := invoiceImpl.NewInvoiceImpl()
+	// refund controller (退款申请模块，自动建表与初始化上传目录)
+	refundSvcImpl := refundImpl.NewRefundImpl()
 
 	// 实例化各模块API Handler
 	pApi := periodicalApi.NewPeriodicalApiHandler(periodicalSvc)
@@ -51,6 +55,7 @@ func main() {
 	aApi := aiApi.NewAIApiHandler(aiSvcImpl)
 	mApi := memoApi.NewMemoApiHandler(memoSvcImpl)
 	invApi := invoiceApi.NewInvoiceApiHandler(invoiceSvcImpl)
+	refApi := refundApi.NewRefundApiHandler(refundSvcImpl)
 
 	// 启动http协议服务器，注册handler路由
 	r := gin.Default()
@@ -70,6 +75,7 @@ func main() {
 	aApi.Registry(r, tokenSvcImpl)   // AI Agent 与大模型管理 handler
 	mApi.Registry(r, tokenSvcImpl)   // 个人工作备忘录 handler
 	invApi.Registry(r, tokenSvcImpl) // 发票管理 handler
+	refApi.Registry(r, tokenSvcImpl) // 退款申请 handler
 
 	r.Run(conf.C().App.HttpAddr())
 }
