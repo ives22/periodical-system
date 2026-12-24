@@ -749,6 +749,7 @@
                         <el-image
                             :src="previewBlobUrl"
                             :preview-src-list="[previewBlobUrl]"
+                            preview-teleported
                             fit="contain"
                             class="preview-img"
                         />
@@ -2051,15 +2052,28 @@ onBeforeUnmount(() => {
 
     .preview-image-wrap {
         width: 100%;
-        height: 70vh;
+        height: 66vh;
         display: flex;
         align-items: center;
         justify-content: center;
         padding: 16px;
+        box-sizing: border-box;
+        overflow: hidden;
 
         .preview-img {
-            max-width: 100%;
-            max-height: 100%;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+
+            :deep(.el-image__inner) {
+                max-width: 100%;
+                max-height: 100%;
+                width: auto;
+                height: auto;
+                object-fit: contain;
+            }
         }
     }
 

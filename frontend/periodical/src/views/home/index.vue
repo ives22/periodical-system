@@ -184,6 +184,21 @@
                     </div>
 
                     <div
+                        v-if="userStore.hasPermission('claim:view')"
+                        class="nav-tile"
+                        @click="router.push('/claim')"
+                    >
+                        <div class="tile-icon teal">
+                            <el-icon :size="22"><Money /></el-icon>
+                        </div>
+                        <div class="tile-content">
+                            <h3>领款管理</h3>
+                            <p>登记文章领款、转刊与撤稿月度流水，跨月差额自动核算与提成汇总。</p>
+                        </div>
+                        <el-icon class="tile-arrow"><ArrowRight /></el-icon>
+                    </div>
+
+                    <div
                         v-if="userStore.hasPermission('user:view')"
                         class="nav-tile"
                         @click="router.push('/system/user')"
@@ -649,6 +664,11 @@ onBeforeUnmount(() => {
             &.rose {
                 background: #fff1f2;
                 color: #e11d48;
+            }
+
+            &.teal {
+                background: #f0fdfa;
+                color: #0d9488;
             }
         }
 

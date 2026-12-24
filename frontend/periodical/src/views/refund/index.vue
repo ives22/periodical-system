@@ -159,7 +159,9 @@
                                     <span class="mini-badge" :class="channelBadgeClass(row.refund_channel)">
                                         {{ channelLabel(row.refund_channel) }}
                                     </span>
-                                    <span v-if="row.has_qrcode" class="mini-badge sky">含收款码</span>
+                                    <span v-if="row.has_qrcode" class="mini-badge sky">
+                                        {{ row.qrcode_count > 1 ? `含${row.qrcode_count}张收款码` : '含收款码' }}
+                                    </span>
                                     <span v-if="row.has_voucher" class="mini-badge emerald">已传凭证</span>
                                 </div>
                             </div>
@@ -189,10 +191,10 @@
                                         v-if="row.has_qrcode && canDownload"
                                         type="button"
                                         class="qr-inline-btn"
-                                        @click="handlePreviewFile(row, 'qrcode')"
+                                        @click="handlePreviewFile(row, row.qrcode_file_name ? 'qrcode' : 'qrcode2')"
                                     >
                                         <el-icon :size="12"><Picture /></el-icon>
-                                        <span>收款码</span>
+                                        <span>{{ row.qrcode_count > 1 ? `收款码×${row.qrcode_count}` : '收款码' }}</span>
                                     </button>
                                     <span v-if="!row.refund_account && !row.has_qrcode" class="empty-dash">-</span>
                                 </div>
@@ -413,24 +415,48 @@
 
                     <el-form-item label="收款码图片">
                         <div class="qrcode-upload-box">
-                            <div v-if="qrcodePreviewUrl" class="qr-preview-card">
-                                <el-image
-                                    :src="qrcodePreviewUrl"
-                                    :preview-src-list="[qrcodePreviewUrl]"
-                                    fit="contain"
-                                    class="qr-thumb"
-                                />
-                                <div class="qr-preview-ops">
-                                    <span class="qr-file-label">{{ qrcodeFileLabel }}</span>
-                                    <el-button link type="danger" size="small" @click="handleClearQrcode">
-                                        移除图片
-                                    </el-button>
-                                </div>
+                            <div v-if="activeQrSlotCount > 0" class="qr-slots-grid">
+                                <template v-for="(slot, idx) in qrSlots" :key="idx">
+                                    <div v-if="slot.previewUrl" class="qr-preview-card">
+                                        <span class="qr-slot-tag">图{{ idx + 1 }}</span>
+                                        <el-image
+                                            :src="slot.previewUrl"
+                                            :preview-src-list="activeQrPreviewList"
+                                            :initial-index="getQrPreviewIndex(idx)"
+                                            preview-teleported
+                                            fit="contain"
+                                            class="qr-thumb"
+                                        />
+                                        <div class="qr-preview-ops">
+                                            <span class="qr-file-label">{{ slot.label }}</span>
+                                            <el-button link type="danger" size="small" @click="handleClearQrcode(idx)">
+                                                移除图片
+                                            </el-button>
+                                        </div>
+                                    </div>
+                                </template>
+
+                                <el-upload
+                                    v-if="activeQrSlotCount < 2"
+                                    drag
+                                    action="#"
+                                    :auto-upload="false"
+                                    :show-file-list="false"
+                                    accept=".png,.jpg,.jpeg,.webp"
+                                    :on-change="handleQrcodeFileChange"
+                                    class="qr-add-more-uploader"
+                                >
+                                    <div class="add-more-inner">
+                                        <el-icon :size="20"><Plus /></el-icon>
+                                        <span>添加第 2 张（点击/拖拽/Ctrl+V）</span>
+                                    </div>
+                                </el-upload>
                             </div>
                             <el-upload
                                 v-else
                                 ref="qrcodeUploadRef"
                                 drag
+                                multiple
                                 action="#"
                                 :auto-upload="false"
                                 :show-file-list="false"
@@ -440,12 +466,15 @@
                             >
                                 <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
                                 <div class="el-upload__text">
-                                    拖拽收款码图片到此、<em>点击选择</em>，或直接按 <strong>Ctrl+V</strong> 粘贴截图
+                                    拖拽收款码图片到此、<em>点击选择</em>，或按 <strong>Ctrl+V</strong> 粘贴截图（最多 2 张，如微信+支付宝）
                                 </div>
                                 <template #tip>
-                                    <div class="el-upload__tip">支持 PNG / JPG / WEBP，退款账号与收款码至少提供一项</div>
+                                    <div class="el-upload__tip">支持 PNG / JPG / WEBP，最多上传 2 张；退款账号与收款码至少提供一项</div>
                                 </template>
                             </el-upload>
+                            <div v-if="activeQrSlotCount > 0" class="qr-slots-tip">
+                                已添加 {{ activeQrSlotCount }} / 2 张收款码图片（支持 Ctrl+V 继续粘贴）
+                            </div>
                         </div>
                     </el-form-item>
 
@@ -531,15 +560,26 @@
                         </div>
                     </div>
 
-                    <!-- 若有收款码，直接高清内嵌方便手机扫码打款 -->
-                    <div v-if="voucherTarget.has_qrcode" v-loading="voucherQrLoading" class="payout-qr-col">
-                        <el-image
-                            v-if="voucherQrUrl"
-                            :src="voucherQrUrl"
-                            :preview-src-list="[voucherQrUrl]"
-                            fit="contain"
-                            class="payout-qr-img"
-                        />
+                    <!-- 若有收款码（支持 1~2 张），直接高清内嵌方便手机扫码打款 -->
+                    <div
+                        v-if="voucherTarget.has_qrcode"
+                        v-loading="voucherQrLoading"
+                        class="payout-qr-col"
+                        :class="{ 'is-dual': voucherQrList.length > 1 }"
+                    >
+                        <div class="payout-qr-list">
+                            <div v-for="(item, idx) in voucherQrList" :key="item.kind" class="payout-qr-item">
+                                <el-image
+                                    :src="item.url"
+                                    :preview-src-list="voucherQrList.map((q) => q.url)"
+                                    :initial-index="idx"
+                                    preview-teleported
+                                    fit="contain"
+                                    class="payout-qr-img"
+                                />
+                                <span v-if="voucherQrList.length > 1" class="qr-idx-badge">收款码 {{ idx + 1 }}</span>
+                            </div>
+                        </div>
                         <span class="qr-scan-tip">手机扫码打款（点击放大）</span>
                     </div>
                 </div>
@@ -684,19 +724,36 @@
                     </el-descriptions-item>
 
                     <el-descriptions-item label="收款码图片" :span="2">
-                        <div v-if="detailData.has_qrcode" class="file-bar">
-                            <span class="file-name-tag">
-                                <el-icon><Picture /></el-icon>
-                                <span>{{ detailData.qrcode_file_name || `收款码.${detailData.qrcode_file_ext}` }}</span>
-                                <span class="file-size">({{ formatFileSize(detailData.qrcode_file_size) }})</span>
-                            </span>
-                            <div class="file-bar-ops">
-                                <el-button v-if="canDownload" type="primary" size="small" plain @click="handlePreviewFile(detailData, 'qrcode')">
-                                    查看收款码
-                                </el-button>
-                                <el-button v-if="canDownload" type="primary" size="small" @click="handleDownloadFile(detailData, 'qrcode')">
-                                    下载
-                                </el-button>
+                        <div v-if="detailData.has_qrcode" class="multi-file-list">
+                            <div v-if="detailData.qrcode_file_name || (detailData.has_qrcode && !detailData.has_qrcode2)" class="file-bar">
+                                <span class="file-name-tag">
+                                    <el-icon><Picture /></el-icon>
+                                    <span>{{ detailData.qrcode_file_name || `收款码1.${detailData.qrcode_file_ext}` }}</span>
+                                    <span class="file-size">({{ formatFileSize(detailData.qrcode_file_size) }})</span>
+                                </span>
+                                <div class="file-bar-ops">
+                                    <el-button v-if="canDownload" type="primary" size="small" plain @click="handlePreviewFile(detailData, 'qrcode')">
+                                        查看收款码
+                                    </el-button>
+                                    <el-button v-if="canDownload" type="primary" size="small" @click="handleDownloadFile(detailData, 'qrcode')">
+                                        下载
+                                    </el-button>
+                                </div>
+                            </div>
+                            <div v-if="detailData.has_qrcode2" class="file-bar">
+                                <span class="file-name-tag">
+                                    <el-icon><Picture /></el-icon>
+                                    <span>{{ detailData.qrcode2_file_name || `收款码2.${detailData.qrcode2_file_ext}` }}</span>
+                                    <span class="file-size">({{ formatFileSize(detailData.qrcode2_file_size) }})</span>
+                                </span>
+                                <div class="file-bar-ops">
+                                    <el-button v-if="canDownload" type="primary" size="small" plain @click="handlePreviewFile(detailData, 'qrcode2')">
+                                        查看收款码2
+                                    </el-button>
+                                    <el-button v-if="canDownload" type="primary" size="small" @click="handleDownloadFile(detailData, 'qrcode2')">
+                                        下载
+                                    </el-button>
+                                </div>
                             </div>
                         </div>
                         <span v-else class="muted-text">未上传收款码图片</span>
@@ -732,14 +789,23 @@
             </template>
         </el-dialog>
 
-        <!-- 5. 附件高清在线预览弹窗（收款码 / 打款凭证图片或 PDF） -->
+        <!-- 5. 附件高清在线预览弹窗（收款码 1/2 / 打款凭证图片或 PDF） -->
         <el-dialog
             v-model="previewDialogVisible"
-            :title="`${previewKind === 'qrcode' ? '收款码预览' : '退款凭证预览'} · ${previewTarget?.article_info || ''}`"
-            width="76%"
-            top="5vh"
+            :title="`${previewKind === 'voucher' ? '退款凭证预览' : previewKind === 'qrcode2' ? '收款码 2 预览' : '收款码预览'} · ${previewTarget?.article_info || ''}`"
+            width="72%"
+            align-center
             @closed="revokePreviewUrl"
         >
+            <div
+                v-if="previewTarget && previewKind !== 'voucher' && previewTarget.qrcode_count > 1"
+                class="preview-qr-switcher"
+            >
+                <el-radio-group v-model="previewKind" size="small" @change="handleSwitchPreviewQr">
+                    <el-radio-button value="qrcode">收款码 1</el-radio-button>
+                    <el-radio-button value="qrcode2">收款码 2</el-radio-button>
+                </el-radio-group>
+            </div>
             <div v-loading="previewLoading" class="preview-stage">
                 <template v-if="previewBlobUrl">
                     <iframe
@@ -752,6 +818,7 @@
                         <el-image
                             :src="previewBlobUrl"
                             :preview-src-list="[previewBlobUrl]"
+                            preview-teleported
                             fit="contain"
                             class="preview-img"
                         />
@@ -809,6 +876,7 @@ import {
     reqDeleteRefund,
     reqRefundFileBlob,
     type RefundChannel,
+    type RefundFileKind,
     type RefundItem,
     type RefundSummary,
 } from '@/api/refund'
@@ -971,10 +1039,31 @@ const refundForm = reactive({
     remark: '',
 })
 
-const qrcodeFile = ref<File | null>(null)
-const qrcodePreviewUrl = ref('')
-const qrcodeFileLabel = ref('')
-const removeExistingQrcode = ref(false)
+interface QrSlot {
+    file: File | null
+    previewUrl: string
+    label: string
+    hasExisting: boolean
+    removed: boolean
+}
+
+const createEmptyQrSlot = (): QrSlot => ({
+    file: null,
+    previewUrl: '',
+    label: '',
+    hasExisting: false,
+    removed: false,
+})
+
+const qrSlots = reactive<[QrSlot, QrSlot]>([createEmptyQrSlot(), createEmptyQrSlot()])
+
+const activeQrSlotCount = computed(() => qrSlots.filter((s) => Boolean(s.previewUrl)).length)
+const activeQrPreviewList = computed(() => qrSlots.filter((s) => Boolean(s.previewUrl)).map((s) => s.previewUrl))
+const getQrPreviewIndex = (slotIdx: number) => {
+    const targetUrl = qrSlots[slotIdx]?.previewUrl
+    const idx = activeQrPreviewList.value.indexOf(targetUrl)
+    return idx >= 0 ? idx : 0
+}
 
 const refundRules: FormRules = {
     article_info: [{ required: true, message: '请输入文章信息', trigger: 'blur' }],
@@ -994,27 +1083,45 @@ const refundRules: FormRules = {
 }
 
 const cleanupQrcodeLocalPreview = () => {
-    if (qrcodePreviewUrl.value) {
-        URL.revokeObjectURL(qrcodePreviewUrl.value)
-        qrcodePreviewUrl.value = ''
-    }
+    qrSlots.forEach((slot) => {
+        if (slot.previewUrl) {
+            URL.revokeObjectURL(slot.previewUrl)
+            slot.previewUrl = ''
+        }
+    })
 }
 
-const setLocalQrcodeFile = (file: File) => {
+const resetQrSlots = () => {
+    cleanupQrcodeLocalPreview()
+    qrSlots.forEach((slot) => {
+        slot.file = null
+        slot.label = ''
+        slot.hasExisting = false
+        slot.removed = false
+    })
+}
+
+const addLocalQrcodeFile = (file: File): boolean => {
     if (file.size > 20 * 1024 * 1024) {
         ElMessage.error('图片大小不能超过 20MB')
-        return
+        return false
     }
-    cleanupQrcodeLocalPreview()
-    qrcodeFile.value = file
-    qrcodePreviewUrl.value = URL.createObjectURL(file)
-    qrcodeFileLabel.value = file.name || '粘贴的收款码截图.png'
-    removeExistingQrcode.value = false
+    const emptyIdx = qrSlots.findIndex((s) => !s.previewUrl)
+    if (emptyIdx === -1) {
+        ElMessage.warning('最多支持上传 2 张收款码图片，请先移除其中一张')
+        return false
+    }
+    const slot = qrSlots[emptyIdx]
+    slot.file = file
+    slot.previewUrl = URL.createObjectURL(file)
+    slot.label = file.name || `收款码${emptyIdx + 1}.png`
+    slot.removed = false
+    return true
 }
 
 const handleQrcodeFileChange = (file: UploadFile) => {
     if (file.raw) {
-        setLocalQrcodeFile(file.raw)
+        addLocalQrcodeFile(file.raw)
     }
 }
 
@@ -1027,8 +1134,9 @@ const handleFormPaste = (e: ClipboardEvent) => {
             if (f) {
                 const ext = f.type.split('/')[1] || 'png'
                 const named = new File([f], `收款码_${dayjs().format('HHmmss')}.${ext}`, { type: f.type })
-                setLocalQrcodeFile(named)
-                ElMessage.success('已粘贴收款码截图')
+                if (addLocalQrcodeFile(named)) {
+                    ElMessage.success(`已粘贴收款码截图（${activeQrSlotCount.value}/2）`)
+                }
                 e.preventDefault()
                 return
             }
@@ -1036,12 +1144,17 @@ const handleFormPaste = (e: ClipboardEvent) => {
     }
 }
 
-const handleClearQrcode = () => {
-    cleanupQrcodeLocalPreview()
-    qrcodeFile.value = null
-    qrcodeFileLabel.value = ''
-    if (editingRow.value?.has_qrcode) {
-        removeExistingQrcode.value = true
+const handleClearQrcode = (slotIdx: number) => {
+    const slot = qrSlots[slotIdx]
+    if (!slot) return
+    if (slot.previewUrl) {
+        URL.revokeObjectURL(slot.previewUrl)
+        slot.previewUrl = ''
+    }
+    slot.file = null
+    slot.label = ''
+    if (slot.hasExisting) {
+        slot.removed = true
     }
 }
 
@@ -1057,10 +1170,7 @@ const openCreateDialog = () => {
         refund_reason: '',
         remark: '',
     })
-    cleanupQrcodeLocalPreview()
-    qrcodeFile.value = null
-    qrcodeFileLabel.value = ''
-    removeExistingQrcode.value = false
+    resetQrSlots()
     formDialogVisible.value = true
 }
 
@@ -1076,20 +1186,36 @@ const openEditDialog = async (row: RefundItem) => {
         refund_reason: row.refund_reason || '',
         remark: row.remark || '',
     })
-    cleanupQrcodeLocalPreview()
-    qrcodeFile.value = null
-    qrcodeFileLabel.value = ''
-    removeExistingQrcode.value = false
+    resetQrSlots()
+    const hasSlot1 = Boolean(row.qrcode_file_name || (row.has_qrcode && !row.has_qrcode2))
+    const hasSlot2 = Boolean(row.has_qrcode2)
+    qrSlots[0].hasExisting = hasSlot1
+    qrSlots[1].hasExisting = hasSlot2
     formDialogVisible.value = true
 
-    if (row.has_qrcode && canDownload.value) {
-        try {
-            const blob = await reqRefundFileBlob(row.id, 'qrcode', 'preview')
-            qrcodePreviewUrl.value = URL.createObjectURL(blob)
-            qrcodeFileLabel.value = row.qrcode_file_name || `已上传收款码.${row.qrcode_file_ext}`
-        } catch {
-            // ignore
+    if (canDownload.value) {
+        const tasks: Promise<void>[] = []
+        if (hasSlot1) {
+            tasks.push(
+                reqRefundFileBlob(row.id, 'qrcode', 'preview')
+                    .then((blob) => {
+                        qrSlots[0].previewUrl = URL.createObjectURL(blob)
+                        qrSlots[0].label = row.qrcode_file_name || `已上传收款码1.${row.qrcode_file_ext || 'png'}`
+                    })
+                    .catch(() => {}),
+            )
         }
+        if (hasSlot2) {
+            tasks.push(
+                reqRefundFileBlob(row.id, 'qrcode2', 'preview')
+                    .then((blob) => {
+                        qrSlots[1].previewUrl = URL.createObjectURL(blob)
+                        qrSlots[1].label = row.qrcode2_file_name || `已上传收款码2.${row.qrcode2_file_ext || 'png'}`
+                    })
+                    .catch(() => {}),
+            )
+        }
+        await Promise.all(tasks)
     }
 }
 
@@ -1102,8 +1228,9 @@ const handleSubmitForm = async () => {
     }
 
     const hasAccountText = refundForm.refund_account.trim().length > 0
-    const hasQrcodeImg = Boolean(qrcodeFile.value) || Boolean(editingRow.value?.has_qrcode && !removeExistingQrcode.value)
-    if (!hasAccountText && !hasQrcodeImg) {
+    const willHaveQr1 = Boolean(qrSlots[0].file) || (qrSlots[0].hasExisting && !qrSlots[0].removed)
+    const willHaveQr2 = Boolean(qrSlots[1].file) || (qrSlots[1].hasExisting && !qrSlots[1].removed)
+    if (!hasAccountText && !willHaveQr1 && !willHaveQr2) {
         ElMessage.warning('请填写退款账号或上传收款码图片（至少提供一项）')
         return
     }
@@ -1118,8 +1245,10 @@ const handleSubmitForm = async () => {
             refund_account: refundForm.refund_account.trim(),
             refund_reason: refundForm.refund_reason.trim(),
             remark: refundForm.remark.trim(),
-            qrcode_file: qrcodeFile.value,
-            remove_qrcode: removeExistingQrcode.value,
+            qrcode_file: qrSlots[0].file,
+            qrcode_file_2: qrSlots[1].file,
+            remove_qrcode: qrSlots[0].removed,
+            remove_qrcode2: qrSlots[1].removed,
         }
         const res = editingId.value
             ? await reqUpdateRefund(editingId.value, payload)
@@ -1141,7 +1270,7 @@ const voucherDialogVisible = ref(false)
 const uploadingVoucher = ref(false)
 const voucherTarget = ref<RefundItem | null>(null)
 const voucherFile = ref<File | null>(null)
-const voucherQrUrl = ref('')
+const voucherQrList = ref<Array<{ kind: 'qrcode' | 'qrcode2'; url: string }>>([])
 const voucherQrLoading = ref(false)
 const voucherForm = reactive({
     refunded_at: '',
@@ -1149,10 +1278,10 @@ const voucherForm = reactive({
 })
 
 const cleanupVoucherDialogUrls = () => {
-    if (voucherQrUrl.value) {
-        URL.revokeObjectURL(voucherQrUrl.value)
-        voucherQrUrl.value = ''
-    }
+    voucherQrList.value.forEach((item) => {
+        if (item.url) URL.revokeObjectURL(item.url)
+    })
+    voucherQrList.value = []
     voucherFile.value = null
 }
 
@@ -1168,10 +1297,25 @@ const openVoucherDialog = async (row: RefundItem) => {
     if (row.has_qrcode) {
         voucherQrLoading.value = true
         try {
-            const blob = await reqRefundFileBlob(row.id, 'qrcode', 'preview')
-            voucherQrUrl.value = URL.createObjectURL(blob)
-        } catch {
-            // ignore
+            const loaded: Array<{ kind: 'qrcode' | 'qrcode2'; url: string }> = []
+            const hasSlot1 = Boolean(row.qrcode_file_name || (row.has_qrcode && !row.has_qrcode2))
+            if (hasSlot1) {
+                try {
+                    const blob = await reqRefundFileBlob(row.id, 'qrcode', 'preview')
+                    loaded.push({ kind: 'qrcode', url: URL.createObjectURL(blob) })
+                } catch {
+                    // ignore
+                }
+            }
+            if (row.has_qrcode2) {
+                try {
+                    const blob2 = await reqRefundFileBlob(row.id, 'qrcode2', 'preview')
+                    loaded.push({ kind: 'qrcode2', url: URL.createObjectURL(blob2) })
+                } catch {
+                    // ignore
+                }
+            }
+            voucherQrList.value = loaded
         } finally {
             voucherQrLoading.value = false
         }
@@ -1275,14 +1419,16 @@ const openDetailDialog = (row: RefundItem) => {
 const previewDialogVisible = ref(false)
 const previewLoading = ref(false)
 const previewTarget = ref<RefundItem | null>(null)
-const previewKind = ref<'qrcode' | 'voucher'>('voucher')
+const previewKind = ref<RefundFileKind>('voucher')
 const previewBlobUrl = ref('')
 
 const previewFileType = computed<'pdf' | 'image'>(() => {
     const ext =
         previewKind.value === 'qrcode'
             ? (previewTarget.value?.qrcode_file_ext || '').toLowerCase()
-            : (previewTarget.value?.voucher_file_ext || '').toLowerCase()
+            : previewKind.value === 'qrcode2'
+              ? (previewTarget.value?.qrcode2_file_ext || '').toLowerCase()
+              : (previewTarget.value?.voucher_file_ext || '').toLowerCase()
     return ext === 'pdf' ? 'pdf' : 'image'
 })
 
@@ -1293,11 +1439,8 @@ const revokePreviewUrl = () => {
     }
 }
 
-const handlePreviewFile = async (row: RefundItem, kind: 'qrcode' | 'voucher') => {
+const loadPreviewBlob = async (row: RefundItem, kind: RefundFileKind) => {
     revokePreviewUrl()
-    previewTarget.value = row
-    previewKind.value = kind
-    previewDialogVisible.value = true
     previewLoading.value = true
     try {
         const blob = await reqRefundFileBlob(row.id, kind, 'preview')
@@ -1310,14 +1453,33 @@ const handlePreviewFile = async (row: RefundItem, kind: 'qrcode' | 'voucher') =>
     }
 }
 
-const handleDownloadFile = async (row: RefundItem, kind: 'qrcode' | 'voucher') => {
+const handlePreviewFile = async (row: RefundItem, kind: RefundFileKind) => {
+    previewTarget.value = row
+    previewKind.value = kind
+    previewDialogVisible.value = true
+    await loadPreviewBlob(row, kind)
+}
+
+const handleSwitchPreviewQr = async (val: string | number | boolean | undefined) => {
+    if (!previewTarget.value) return
+    const nextKind = val === 'qrcode2' ? 'qrcode2' : 'qrcode'
+    previewKind.value = nextKind
+    await loadPreviewBlob(previewTarget.value, nextKind)
+}
+
+const handleDownloadFile = async (row: RefundItem, kind: RefundFileKind) => {
     try {
         const blob = await reqRefundFileBlob(row.id, kind, 'download')
         const url = URL.createObjectURL(blob)
         const a = document.createElement('a')
-        const prefix = kind === 'qrcode' ? '收款码' : '退款凭证'
+        const prefix = kind === 'qrcode' ? '收款码1' : kind === 'qrcode2' ? '收款码2' : '退款凭证'
         const safeTitle = (row.article_info || '退款').slice(0, 24).replace(/[\\/:*?"<>|]/g, '_')
-        const ext = kind === 'qrcode' ? row.qrcode_file_ext || 'png' : row.voucher_file_ext || 'png'
+        const ext =
+            kind === 'qrcode'
+                ? row.qrcode_file_ext || 'png'
+                : kind === 'qrcode2'
+                  ? row.qrcode2_file_ext || 'png'
+                  : row.voucher_file_ext || 'png'
         a.href = url
         a.download = `${prefix}_${safeTitle}_${Number(row.refund_amount || 0).toFixed(2)}元.${ext}`
         document.body.appendChild(a)
@@ -1915,18 +2077,38 @@ onBeforeUnmount(() => {
 .qrcode-upload-box {
     width: 100%;
 
+    .qr-slots-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+
     .qr-preview-card {
+        position: relative;
         display: flex;
         align-items: center;
-        gap: 14px;
-        padding: 10px 14px;
+        gap: 10px;
+        padding: 10px 10px;
         border: 1px solid #e2e8f0;
         border-radius: 8px;
         background: #f8fafc;
 
+        .qr-slot-tag {
+            position: absolute;
+            top: 4px;
+            left: 4px;
+            padding: 0 5px;
+            border-radius: 4px;
+            background: rgba(15, 23, 42, 0.72);
+            color: #ffffff;
+            font-size: 10px;
+            line-height: 16px;
+            z-index: 1;
+        }
+
         .qr-thumb {
-            width: 72px;
-            height: 72px;
+            width: 64px;
+            height: 64px;
             border-radius: 6px;
             border: 1px solid #e2e8f0;
             background: #ffffff;
@@ -1938,14 +2120,57 @@ onBeforeUnmount(() => {
             flex-direction: column;
             align-items: flex-start;
             gap: 4px;
+            min-width: 0;
 
             .qr-file-label {
-                font-size: 12.5px;
+                font-size: 12px;
                 color: #334155;
                 font-weight: 500;
                 word-break: break-all;
+                display: -webkit-box;
+                -webkit-line-clamp: 2;
+                -webkit-box-orient: vertical;
+                overflow: hidden;
             }
         }
+    }
+
+    .qr-add-more-uploader {
+        width: 100%;
+
+        :deep(.el-upload) {
+            width: 100%;
+            height: 100%;
+        }
+
+        :deep(.el-upload-dragger) {
+            width: 100%;
+            height: 100%;
+            min-height: 86px;
+            padding: 10px 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+        }
+
+        .add-more-inner {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            color: #64748b;
+            font-size: 11.5px;
+            line-height: 1.4;
+            text-align: center;
+        }
+    }
+
+    .qr-slots-tip {
+        margin-top: 6px;
+        font-size: 11.5px;
+        color: #94a3b8;
+        line-height: 1.4;
     }
 }
 
@@ -2067,9 +2292,33 @@ onBeforeUnmount(() => {
         padding-left: 14px;
         border-left: 1px dashed #cbd5e1;
 
+        &.is-dual {
+            width: 248px;
+        }
+
+        .payout-qr-list {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .payout-qr-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+
+            .qr-idx-badge {
+                font-size: 11px;
+                color: #475569;
+                font-weight: 500;
+            }
+        }
+
         .payout-qr-img {
-            width: 132px;
-            height: 132px;
+            width: 110px;
+            height: 110px;
             border-radius: 8px;
             border: 1px solid #e2e8f0;
             background: #ffffff;
@@ -2120,6 +2369,12 @@ onBeforeUnmount(() => {
     }
 }
 
+.multi-file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
 .file-bar {
     display: flex;
     align-items: center;
@@ -2154,6 +2409,12 @@ onBeforeUnmount(() => {
     color: #334155;
 }
 
+.preview-qr-switcher {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 12px;
+}
+
 .preview-stage {
     min-height: 60vh;
     display: flex;
@@ -2171,15 +2432,28 @@ onBeforeUnmount(() => {
 
     .preview-image-wrap {
         width: 100%;
-        height: 68vh;
+        height: 64vh;
         display: flex;
         align-items: center;
         justify-content: center;
         padding: 16px;
+        box-sizing: border-box;
+        overflow: hidden;
 
         .preview-img {
-            max-width: 100%;
-            max-height: 100%;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+
+            :deep(.el-image__inner) {
+                max-width: 100%;
+                max-height: 100%;
+                width: auto;
+                height: auto;
+                object-fit: contain;
+            }
         }
     }
 }

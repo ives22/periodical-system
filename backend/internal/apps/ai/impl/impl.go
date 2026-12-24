@@ -842,6 +842,24 @@ func buildAgentTools() []interface{} {
 		map[string]interface{}{
 			"type": "function",
 			"function": map[string]interface{}{
+				"name":        "get_periodical_detail",
+				"description": "获取一本或多本期刊的完整详细信息（包括完整的期刊描述 periodical_description、发表费 price、出刊时间 publication_time、页码、审核周期、注意事项、栏目设置、发表流程等，不截断）。【重要】凡是要修改期刊描述/注意事项/栏目/流程等长文本局部内容，或修改价格、刊期、出刊时间等可能同时存在于期刊描述里的信息时，必须先调用此工具查看真实原文，再调用 prepare_update_periodical！",
+				"parameters": map[string]interface{}{
+					"type": "object",
+					"properties": map[string]interface{}{
+						"target_name": map[string]interface{}{"type": "string", "description": "要查询详情的期刊名称（不含书名号，如 北大荒文化）"},
+						"target_names": map[string]interface{}{
+							"type":        "array",
+							"items":       map[string]interface{}{"type": "string"},
+							"description": "需要一次性查看多本期刊完整原文时，传入期刊名称数组",
+						},
+					},
+				},
+			},
+		},
+		map[string]interface{}{
+			"type": "function",
+			"function": map[string]interface{}{
 				"name":        "prepare_create_periodical",
 				"description": "当用户要求新增/录入/创建一本期刊，或粘贴了一段期刊征稿函/介绍文本要求解析入库时调用，生成待确认新增卡片",
 				"parameters": map[string]interface{}{
@@ -905,8 +923,22 @@ func buildAgentTools() []interface{} {
 						"international_number":   map[string]interface{}{"type": "string", "description": "新的国际刊号（未修改则留空）"},
 						"audit_time":             map[string]interface{}{"type": "string", "description": "新的审核周期（未修改则留空）"},
 						"column_setting":             map[string]interface{}{"type": "string", "description": "新的栏目设置（未修改则留空）"},
-						"attention_matter":           map[string]interface{}{"type": "string", "description": "新的注意事项（未修改则留空）"},
-						"periodical_description":     map[string]interface{}{"type": "string", "description": "新的期刊描述（未修改则留空）"},
+						"attention_matter":           map[string]interface{}{"type": "string", "description": "整段替换注意事项（仅全量重写时传；局部修改请用 text_patches，未修改则留空）"},
+						"periodical_description":     map[string]interface{}{"type": "string", "description": "整段替换期刊描述（仅全量重写时传；修改其中的时间/刊期/价格/服务费等局部信息时严禁传此字段，请先调 get_periodical_detail 并改用 text_patches）"},
+						"text_patches": map[string]interface{}{
+							"type":        "array",
+							"description": "【长文本局部精准替换，强烈推荐】在不改动原文其余内容的前提下，对 periodical_description / attention_matter / column_setting / author_info / publication_process / all_inclusive_process / internal_processes 执行精准局部替换。必须先调用 get_periodical_detail 获取真实原文，确保 old_text 逐字精确存在于原文中。",
+							"items": map[string]interface{}{
+								"type": "object",
+								"properties": map[string]interface{}{
+									"field":    map[string]interface{}{"type": "string", "description": "目标字段名，常用 periodical_description / attention_matter / column_setting"},
+									"old_text": map[string]interface{}{"type": "string", "description": "原文中待替换的精确片段（含足够上下文避免歧义，必须逐字复制自 get_periodical_detail 返回的原文）"},
+									"new_text": map[string]interface{}{"type": "string", "description": "替换后的新片段"},
+								},
+								"required": []string{"field", "old_text", "new_text"},
+							},
+						},
+						"allow_full_overwrite": map[string]interface{}{"type": "boolean", "description": "仅当用户明确要求清空或整段重写长文本时传 true，默认 false"},
 						"founding_time":              map[string]interface{}{"type": "string", "description": "新的创刊年份（未修改则留空）"},
 						"citation_rate":              map[string]interface{}{"type": "string", "description": "新的引用率（未修改则留空）"},
 						"composite_influence_factor": map[string]interface{}{"type": "string", "description": "新的复合影响因子（未修改则留空）"},
@@ -958,8 +990,15 @@ func (i *AIImpl) buildSystemPrompt(cfg *ai.AIModelConfig, allCats []*periodical.
 		}
 	}
 
+	now := time.Now()
+	curYear := now.Year()
+	nextYear := curYear + 1
+	dateContext := fmt.Sprintf("当前系统日期：%s（今年=%d年/简称%02d年，明年=%d年/简称%02d年，当前月份=%d年%d月）",
+		now.Format("2006年01月02日"), curYear, curYear%100, nextYear, nextYear%100, curYear, int(now.Month()))
+
 	basePrompt := `你是“期刊管理系统”的专属 AI 智能助手（Editorial & Publishing AI Agent）。
-你的职责是协助编辑、业务顾问与管理员通过自然语言高效地对期刊库进行【选刊检索、征稿信息智能提取与新增、排期/价格修改、删除确认】以及【生成对外客户推荐报价文案】。
+` + dateContext + `
+你的职责是协助编辑、业务顾问与管理员通过自然语言高效地对期刊库进行【选刊检索、征稿信息智能提取与新增、排期/价格/描述精准修改、删除确认】以及【生成对外客户推荐报价文案】。
 
 系统当前内置的标准分类字典如下（调用工具时请优先匹配以下标准名称）：
 - 【收稿方向 (type=1)】：` + strings.Join(dirs, "、") + `
@@ -975,8 +1014,17 @@ func (i *AIImpl) buildSystemPrompt(cfg *ai.AIModelConfig, allCats []*periodical.
    - **特征与价格分布**：简要总结当前结果集的网站收录分布（如知网/万方/维普占比）、发表费价格区间、全包或可开发票情况；
    - **精选推荐**：从返回结果中挑选 2~3 本最具代表性（如性价比最高、排期最快或综合权威度高）的刊物做一句话亮点点评，并引导用户在下方交互卡片中翻页浏览或点击【在右侧画布展开】。
 4. 【新增与修改确认】：当用户要求新增期刊或粘贴了一段非结构化征稿函文本时，调用 prepare_create_periodical 提取字段；当要求修改或删除时，必须调用 prepare_update_periodical 或 prepare_delete_periodical 生成二次确认卡片，绝不能在未调用工具的情况下声称已直接修改或删除数据库。
-5. 【连贯执行，严禁机械反问日期细节】：当用户要求修改或新增期刊排期时，若用户仅提供了月份或旬期（如“2025-09”、“9月中旬”、“2025-08月底”），请直接调用工具生成确认卡片！严禁停下来反问用户“请问具体是9月哪一天”，因为系统后端会自动规范化日期，且确认卡片本身支持用户在界面上行内直接编辑微调所有字段。
-6. 【隐藏期刊管控规范】：日常选刊、筛刊、对比推荐时，query_periodicals 默认自动排除已隐藏期刊（请保持 hidden_status 为默认 visible_only，仅当用户明确说出“查看已隐藏的期刊”或“包含隐藏期刊”时才传 hidden_only 或 all）。当用户要求“把某本或多本期刊设为隐藏/屏蔽”或“把某本期刊取消隐藏/恢复显示/不隐藏”时，请调用 prepare_update_periodical 并传入 is_hidden=true 或 is_hidden=false 生成确认卡片。`
+5. 【连贯执行，严禁机械反问日期细节】：当用户要求修改或新增期刊排期时，若用户仅提供了月份或旬期（如“今年12月中旬”、“2026-09”、“9月中旬”、“2026-08月底”），请结合上方【当前系统日期】直接换算年份并调用工具生成确认卡片！严禁停下来反问用户“请问具体是哪一天”，因为系统后端会自动规范化日期，且确认卡片本身支持用户在界面上行内直接编辑微调所有字段。
+6. 【隐藏期刊管控规范】：日常选刊、筛刊、对比推荐时，query_periodicals 默认自动排除已隐藏期刊（请保持 hidden_status 为默认 visible_only，仅当用户明确说出“查看已隐藏的期刊”或“包含隐藏期刊”时才传 hidden_only 或 all）。当用户要求“把某本或多本期刊设为隐藏/屏蔽”或“把某本期刊取消隐藏/恢复显示/不隐藏”时，请调用 prepare_update_periodical 并传入 is_hidden=true 或 is_hidden=false 生成确认卡片。
+7. 【局部修改长文本与价格/刊期/出刊时间智能联动铁律（极其重要！）】：
+   - **改前必读原文**：当用户要求修改某本或多本期刊的「期刊描述、注意事项、栏目设置、发表流程」等长文本内容，或者修改「价格/发表费/成本、刊期/目前征收、出刊时间、服务费」等经常同时写在期刊描述中的信息时，**必须先调用 get_periodical_detail 读取该期刊完整原文**，绝不可在未读原文的情况下盲目传入 periodical_description 覆盖原有内容！
+   - **局部精准替换（text_patches）**：修改长文本的局部信息时，**必须使用 prepare_update_periodical 的 text_patches 参数**，把 old_text 逐字精准复制自 get_periodical_detail 返回的原文，new_text 只改目标片段，保留原文其余 99% 内容一字不差（包括括号说明、注意事项、标点符号）。
+   - **价格 / 刊期 / 出刊时间智能联动**：
+     * **出刊时间**：如用户说“把北大荒文化出刊时间改为今年12月中旬”，应同时更新结构化字段 publication_time（如 "` + fmt.Sprintf("%d-12中旬", curYear) + `"），并用 text_patches 精准替换 periodical_description 中的对应出刊时间片段（如将 "预计25年3月底左右出刊" 替换为 "` + fmt.Sprintf("预计%02d年12月中旬左右出刊", curYear%100) + `"，保留原文简写风格）。
+     * **刊期 / 征收期数**：如用户说“目前征收改成26年12期”或“刊期改成27年1期”，用 text_patches 精准替换 periodical_description 中的对应期数片段（如 "目前征收25年4期" -> "目前征收26年12期"）。
+     * **价格 / 成本 vs 服务费**：如用户说“把价格改为200”，应同时更新结构化字段 price="200"，并检查 periodical_description 中是否有主价格/成本片段（如 "成本120/版" -> "成本200/版" 或 "发表费xxx"）；**务必区分主价/成本与服务费**，只有用户明确说修改“服务费”时才修改“服务费xxx”片段！
+     * **仅改描述**：如果用户明确强调“只改描述里面的 xxx，不改其他字段”，则仅传入 text_patches，不改结构化字段；如果用户没有明确排除，默认同时联动对应结构化字段 + 描述局部 Patch（确认卡片支持用户一键移除不需要同步的项）。
+   - **多本期刊差异化局部修改**：先调用 get_periodical_detail(target_names=[...]) 一次读取所有目标期刊原文，再分别为每本期刊调用 prepare_update_periodical 传入各自的 text_patches，系统会自动合并为一张批量确认单。`
 
 	if strings.TrimSpace(cfg.SystemPrompt) != "" {
 		basePrompt = cfg.SystemPrompt + "\n\n" + basePrompt
@@ -1025,25 +1073,61 @@ func (i *AIImpl) runLLMFunctionCallingAgent(
 	})
 
 	tools := buildAgentTools()
-	respMsg, err := i.callOpenAICompatible(ctx, cfg, messages, tools, cfg.MaxTokens)
-	if err != nil {
-		// 如果大模型调用报错（如 Key 过期、额度不足或网络超时），优雅回退到本地智能引擎并附带提示
-		return i.runLocalSmartAgent(ctx, req, allCats, true, err.Error())
-	}
-
 	var toolSteps []ai.ToolStep
 	var actionCard *ai.ActionCardData
 
-	if len(respMsg.ToolCalls) > 0 {
+	// 多步 ReAct 工具循环（最多 4 轮）：支持先调 get_periodical_detail 读取完整原文，再基于原文调用 prepare_update_periodical(text_patches) 精准局部修改，若触发护栏/未命中自动纠偏重试
+	const maxToolRounds = 4
+	for round := 0; round < maxToolRounds; round++ {
+		respMsg, err := i.callOpenAICompatible(ctx, cfg, messages, tools, cfg.MaxTokens)
+		if err != nil {
+			if round == 0 {
+				// 首轮大模型调用报错（如 Key 过期、额度不足或网络超时），优雅回退到本地智能引擎并附带提示
+				return i.runLocalSmartAgent(ctx, req, allCats, true, err.Error())
+			}
+			// 后续轮次失败时，若已有卡片则直接返回卡片摘要
+			if actionCard != nil {
+				return i.buildSummaryFromCard(actionCard, toolSteps), toolSteps, actionCard
+			}
+			return i.runLocalSmartAgent(ctx, req, allCats, true, err.Error())
+		}
+
+		if len(respMsg.ToolCalls) == 0 {
+			if strings.TrimSpace(respMsg.Content) != "" {
+				return respMsg.Content, toolSteps, actionCard
+			}
+			if actionCard != nil {
+				return i.buildSummaryFromCard(actionCard, toolSteps), toolSteps, actionCard
+			}
+			return "已处理完毕，请查看结果。", toolSteps, actionCard
+		}
+
 		messages = append(messages, *respMsg)
+		calledDetailRead := false
+		hadRecoverableError := false
+		producedWriteCard := false
+		producedQueryCard := false
+
 		for _, tc := range respMsg.ToolCalls {
 			var argsMap map[string]interface{}
 			_ = json.Unmarshal([]byte(tc.Function.Arguments), &argsMap)
 
 			step, card, toolOutputJSON := i.executeAgentTool(ctx, tc.Function.Name, argsMap, req.UserPermissions, allCats)
 			toolSteps = append(toolSteps, step)
+
+			if tc.Function.Name == "get_periodical_detail" {
+				calledDetailRead = true
+			}
+			if step.Status == "error" {
+				hadRecoverableError = true
+			}
 			if card != nil {
 				actionCard = mergeActionCards(actionCard, card)
+				if card.CardType == "update_confirm" || card.CardType == "create_confirm" || card.CardType == "delete_confirm" {
+					producedWriteCard = true
+				} else if card.CardType == "query_result" {
+					producedQueryCard = true
+				}
 			}
 
 			messages = append(messages, openAIMessage{
@@ -1054,21 +1138,30 @@ func (i *AIImpl) runLLMFunctionCallingAgent(
 			})
 		}
 
-		// 若工具已成功生成写操作确认卡片（新增/修改/删除），直接输出精炼的一体化引导文案，避免二次调用大模型输出重复的字段列表
-		if actionCard != nil && (actionCard.CardType == "update_confirm" || actionCard.CardType == "create_confirm" || actionCard.CardType == "delete_confirm") {
+		// 若本轮已成功生成写操作确认卡片（新增/修改/删除）且没有需要重试的错误，直接输出精炼的一体化引导文案
+		if producedWriteCard && !hadRecoverableError {
 			return i.buildSummaryFromCard(actionCard, toolSteps), toolSteps, actionCard
 		}
 
-		// 将查询工具执行结果回传给大模型生成最终自然语言选刊洞察
-		finalMsg, err2 := i.callOpenAICompatible(ctx, cfg, messages, nil, cfg.MaxTokens)
-		if err2 == nil && strings.TrimSpace(finalMsg.Content) != "" {
-			return finalMsg.Content, toolSteps, actionCard
+		// 若本轮只是常规列表选刊查询（未涉及读原文修改，也无报错），进入无工具总结轮生成选刊洞察
+		if producedQueryCard && !calledDetailRead && !hadRecoverableError {
+			finalMsg, err2 := i.callOpenAICompatible(ctx, cfg, messages, nil, cfg.MaxTokens)
+			if err2 == nil && strings.TrimSpace(finalMsg.Content) != "" {
+				return finalMsg.Content, toolSteps, actionCard
+			}
+			return i.buildSummaryFromCard(actionCard, toolSteps), toolSteps, actionCard
 		}
-		// 若二次总结超时，根据 actionCard 生成兜底专业回复
-		return i.buildSummaryFromCard(actionCard, toolSteps), toolSteps, actionCard
+		// 若本轮读取了期刊详情 (get_periodical_detail) 或触发了局部替换纠偏错误，继续下一轮带 tools 推理
 	}
 
-	return respMsg.Content, toolSteps, actionCard
+	if actionCard != nil {
+		return i.buildSummaryFromCard(actionCard, toolSteps), toolSteps, actionCard
+	}
+	finalMsg, err2 := i.callOpenAICompatible(ctx, cfg, messages, nil, cfg.MaxTokens)
+	if err2 == nil && strings.TrimSpace(finalMsg.Content) != "" {
+		return finalMsg.Content, toolSteps, actionCard
+	}
+	return "未能完成本次修改单构建，请补充更明确的目标期刊与修改内容后重试。", toolSteps, actionCard
 }
 
 // executeAgentTool 执行具体的业务工具并生成结构化卡片
@@ -1125,6 +1218,43 @@ func (i *AIImpl) executeAgentTool(
 			"_ui_notice":  "前端已通过交互式卡片展示上述期刊列表（支持翻页与表格视图），正文中请勿重复输出完整 Markdown 表格逐条罗列这8本期刊，请直接输出【选刊数据洞察、价格与收录特征分析、2~3本代表刊物推荐亮点】。",
 		})
 		return step, card, string(b)
+
+	case "get_periodical_detail":
+		if !hasPerm(userPerms, "periodical:view") && !hasPerm(userPerms, "periodical:query") {
+			step := ai.ToolStep{
+				ToolName:   toolName,
+				Title:      "读取期刊完整原文",
+				Summary:    "权限不足：缺少期刊查询权限",
+				DurationMs: calcMs(),
+				Status:     "denied",
+			}
+			return step, nil, `{"error": "当前用户缺少期刊查询权限 (periodical:query)"}`
+		}
+		detailList, namesSummary, err := i.execGetDetailTool(ctx, args)
+		if err != nil {
+			step := ai.ToolStep{
+				ToolName:   toolName,
+				Title:      "读取期刊完整原文",
+				Summary:    err.Error(),
+				DurationMs: calcMs(),
+				Status:     "error",
+			}
+			return step, nil, fmt.Sprintf(`{"error": %q}`, err.Error())
+		}
+		step := ai.ToolStep{
+			ToolName:    toolName,
+			Title:       "读取期刊完整详情与原始描述",
+			ArgsSummary: fmt.Sprintf("目标刊物: %s", namesSummary),
+			Summary:     fmt.Sprintf("已读取 %s 的完整字段与原始描述文本，准备精准局部替换", namesSummary),
+			DurationMs:  calcMs(),
+			Status:      "success",
+		}
+		b, _ := json.Marshal(map[string]interface{}{
+			"count":   len(detailList),
+			"details": detailList,
+			"_notice": "已返回数据库完整原文。若要修改 periodical_description / attention_matter 等长文本中的局部信息，请务必在 prepare_update_periodical 中使用 text_patches（old_text 必须逐字复制自上方原文），并按需同步更新 price / publication_time 等对应结构化字段。",
+		})
+		return step, nil, string(b)
 
 	case "prepare_create_periodical":
 		if !hasPerm(userPerms, "periodical:create") {
@@ -1760,6 +1890,223 @@ func syncCategoryFieldsToCategorizeIDs(m map[string]interface{}, allCats []*peri
 	m["categorize_ids"] = currentIDs
 }
 
+type parsedTextPatch struct {
+	Field   string
+	OldText string
+	NewText string
+}
+
+var longTextFieldLabels = map[string]string{
+	"periodical_description": "期刊描述",
+	"attention_matter":       "注意事项",
+	"column_setting":         "栏目设置",
+	"author_info":            "作者与样刊说明",
+	"periodical_final_proof": "期刊清样",
+	"article_naming":         "文章命名",
+	"publication_process":    "发表流程",
+	"all_inclusive_process":  "全包流程",
+	"internal_processes":     "内部流程",
+}
+
+func parseTextPatchesArg(args map[string]interface{}) []parsedTextPatch {
+	raw, ok := args["text_patches"]
+	if !ok || raw == nil {
+		return nil
+	}
+	arr, ok := raw.([]interface{})
+	if !ok {
+		return nil
+	}
+	var out []parsedTextPatch
+	for _, item := range arr {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		field := strings.TrimSpace(getStringArg(m, "field"))
+		if field == "" {
+			field = "periodical_description"
+		}
+		if _, valid := longTextFieldLabels[field]; !valid {
+			continue
+		}
+		oldText := getStringArg(m, "old_text")
+		newText := getStringArg(m, "new_text")
+		if oldText == "" && newText == "" {
+			continue
+		}
+		out = append(out, parsedTextPatch{
+			Field:   field,
+			OldText: oldText,
+			NewText: newText,
+		})
+	}
+	return out
+}
+
+func normalizePatchRune(r rune) rune {
+	switch r {
+	case '，':
+		return ','
+	case '。':
+		return '.'
+	case '；':
+		return ';'
+	case '：':
+		return ':'
+	case '（':
+		return '('
+	case '）':
+		return ')'
+	case '　', '\t', '\r', '\n':
+		return ' '
+	default:
+		return r
+	}
+}
+
+// applySingleTextPatch 在原文上执行精准局部替换（先精确匹配，未命中时自动兼容全半角标点与空白差异）
+func applySingleTextPatch(original, oldText, newText string) (string, bool) {
+	if oldText == "" {
+		if strings.TrimSpace(original) == "" {
+			return newText, true
+		}
+		return original, false
+	}
+	if idx := strings.Index(original, oldText); idx >= 0 {
+		return original[:idx] + newText + original[idx+len(oldText):], true
+	}
+
+	// 容错匹配：忽略多余空白并统一中英文常见标点，同时保留原文 rune 索引映射
+	origRunes := []rune(original)
+	var normOrig []rune
+	var origIdxMap []int
+	for idx, r := range origRunes {
+		nr := normalizePatchRune(r)
+		if nr == ' ' {
+			continue
+		}
+		normOrig = append(normOrig, nr)
+		origIdxMap = append(origIdxMap, idx)
+	}
+
+	var normOld []rune
+	for _, r := range []rune(oldText) {
+		nr := normalizePatchRune(r)
+		if nr == ' ' {
+			continue
+		}
+		normOld = append(normOld, nr)
+	}
+	if len(normOld) == 0 || len(normOld) > len(normOrig) {
+		return original, false
+	}
+
+	for start := 0; start <= len(normOrig)-len(normOld); start++ {
+		matched := true
+		for j := 0; j < len(normOld); j++ {
+			if normOrig[start+j] != normOld[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			origStart := origIdxMap[start]
+			origEnd := origIdxMap[start+len(normOld)-1] + 1
+			replaced := string(origRunes[:origStart]) + newText + string(origRunes[origEnd:])
+			return replaced, true
+		}
+	}
+	return original, false
+}
+
+// execGetDetailTool 读取一本或多本期刊的完整字段与原始长文本描述，供大模型做精准局部修改
+func (i *AIImpl) execGetDetailTool(ctx context.Context, args map[string]interface{}) ([]map[string]interface{}, string, error) {
+	targetNames := extractTargetNamesFromArgs(args)
+	if len(targetNames) == 0 {
+		return nil, "", errors.New("请提供要查看详情的目标期刊名称")
+	}
+	if len(targetNames) > 10 {
+		targetNames = targetNames[:10]
+	}
+
+	var details []map[string]interface{}
+	var foundNames []string
+	var lastErr error
+
+	for _, tName := range targetNames {
+		existing, err := i.findPeriodicalByName(ctx, tName)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		var levelName, cycleName string
+		var colNames, dirNames []string
+		for _, c := range existing.Categorizes {
+			switch c.Type {
+			case 1:
+				dirNames = append(dirNames, c.Name)
+			case 2:
+				if levelName == "" {
+					levelName = c.Name
+				}
+			case 3:
+				colNames = append(colNames, c.Name)
+			case 4:
+				if cycleName == "" {
+					cycleName = c.Name
+				}
+			}
+		}
+		pubTime := existing.PublicationTime
+		if len(pubTime) >= 10 {
+			pubTime = pubTime[:10]
+		}
+		details = append(details, map[string]interface{}{
+			"periodical_id":              existing.PeriodicalID,
+			"name":                       existing.Name,
+			"publication_time":           pubTime,
+			"price":                      existing.Price,
+			"periodical_page":            existing.PeriodicalPage,
+			"level":                      levelName,
+			"cycle":                      cycleName,
+			"collections":                strings.Join(colNames, "、"),
+			"directions":                 strings.Join(dirNames, "、"),
+			"competent_unit":             existing.CompetentUnit,
+			"organization":               existing.Organization,
+			"domestic_number":            existing.DomesticNumber,
+			"international_number":       existing.InternationalNumber,
+			"audit_time":                 existing.AuditTime,
+			"founding_time":              existing.FoundingTime,
+			"citation_rate":              existing.CitationRate,
+			"composite_influence_factor": existing.CompositeInfluenceFactor,
+			"synthetic_influence_factor": existing.SyntheticInfluenceFactor,
+			"is_warp":                    existing.IsWarp,
+			"invoice_receipt":            existing.InvoiceReceipt,
+			"works":                      existing.Works,
+			"is_hidden":                  existing.IsHidden,
+			"column_setting":             existing.ColumnSetting,
+			"periodical_description":     existing.PeriodicalDescription,
+			"attention_matter":           existing.AttentionMatter,
+			"author_info":                existing.AuthorInfo,
+			"periodical_final_proof":     existing.PeriodicalFinalProof,
+			"article_naming":             existing.ArticleNaming,
+			"publication_process":        existing.PublicationProcess,
+			"all_inclusive_process":      existing.AllInclusiveProcess,
+			"internal_processes":         existing.InternalProcesses,
+		})
+		foundNames = append(foundNames, existing.Name)
+	}
+
+	if len(details) == 0 {
+		if lastErr != nil {
+			return nil, "", lastErr
+		}
+		return nil, "", errors.New("未找到匹配的目标期刊")
+	}
+	return details, strings.Join(foundNames, "、"), nil
+}
+
 func (i *AIImpl) buildSingleUpdateTarget(ctx context.Context, targetName string, args map[string]interface{}, allCats []*periodical.Categorize) (*ai.BatchUpdateTarget, error) {
 	existing, err := i.findPeriodicalByName(ctx, targetName)
 	if err != nil {
@@ -1874,19 +2221,96 @@ func (i *AIImpl) buildSingleUpdateTarget(ctx context.Context, targetName string,
 	checkAndApply("domestic_number", "国内刊号", existing.DomesticNumber, getStringArg(args, "domestic_number"))
 	checkAndApply("international_number", "国际刊号", existing.InternationalNumber, getStringArg(args, "international_number"))
 	checkAndApply("audit_time", "审核周期", existing.AuditTime, getStringArg(args, "audit_time"))
-	checkAndApply("column_setting", "栏目设置", existing.ColumnSetting, getStringArg(args, "column_setting"))
-	checkAndApply("attention_matter", "注意事项", existing.AttentionMatter, getStringArg(args, "attention_matter"))
-	checkAndApply("periodical_description", "期刊描述", existing.PeriodicalDescription, getStringArg(args, "periodical_description"))
 	checkAndApply("founding_time", "创刊时间", existing.FoundingTime, getStringArg(args, "founding_time"))
 	checkAndApply("citation_rate", "引用率", existing.CitationRate, getStringArg(args, "citation_rate"))
 	checkAndApply("composite_influence_factor", "复合影响因子", existing.CompositeInfluenceFactor, getStringArg(args, "composite_influence_factor"))
 	checkAndApply("synthetic_influence_factor", "综合影响因子", existing.SyntheticInfluenceFactor, getStringArg(args, "synthetic_influence_factor"))
-	checkAndApply("author_info", "作者与样刊说明", existing.AuthorInfo, getStringArg(args, "author_info"))
-	checkAndApply("periodical_final_proof", "期刊清样", existing.PeriodicalFinalProof, getStringArg(args, "periodical_final_proof"))
-	checkAndApply("article_naming", "文章命名", existing.ArticleNaming, getStringArg(args, "article_naming"))
-	checkAndApply("publication_process", "发表流程", existing.PublicationProcess, getStringArg(args, "publication_process"))
-	checkAndApply("all_inclusive_process", "全包流程", existing.AllInclusiveProcess, getStringArg(args, "all_inclusive_process"))
-	checkAndApply("internal_processes", "内部流程", existing.InternalProcesses, getStringArg(args, "internal_processes"))
+
+	// 长文本字段：优先支持 text_patches 精准局部替换，并对整段覆写启用防破坏性安全护栏
+	allowFullOverwrite, _ := getBoolArg(args, "allow_full_overwrite")
+	longTextValues := map[string]string{
+		"column_setting":         existing.ColumnSetting,
+		"attention_matter":       existing.AttentionMatter,
+		"periodical_description": existing.PeriodicalDescription,
+		"author_info":            existing.AuthorInfo,
+		"periodical_final_proof": existing.PeriodicalFinalProof,
+		"article_naming":         existing.ArticleNaming,
+		"publication_process":    existing.PublicationProcess,
+		"all_inclusive_process":  existing.AllInclusiveProcess,
+		"internal_processes":     existing.InternalProcesses,
+	}
+	longTextOrder := []string{
+		"column_setting",
+		"attention_matter",
+		"periodical_description",
+		"author_info",
+		"periodical_final_proof",
+		"article_naming",
+		"publication_process",
+		"all_inclusive_process",
+		"internal_processes",
+	}
+
+	patches := parseTextPatchesArg(args)
+	patchesByField := make(map[string][]parsedTextPatch)
+	for _, p := range patches {
+		patchesByField[p.Field] = append(patchesByField[p.Field], p)
+	}
+
+	for _, field := range longTextOrder {
+		label := longTextFieldLabels[field]
+		oldVal := longTextValues[field]
+
+		// 1. 若传入了该字段的局部 text_patches，在真实原文上逐条精准替换
+		if fieldPatches, hasPatches := patchesByField[field]; hasPatches && len(fieldPatches) > 0 {
+			working := oldVal
+			var appliedDetails []ai.TextPatchDetail
+			for _, pt := range fieldPatches {
+				next, ok := applySingleTextPatch(working, pt.OldText, pt.NewText)
+				if !ok {
+					return nil, fmt.Errorf(
+						"期刊《%s》的【%s】局部替换失败：未在原文中找到片段 %q。请严格对照以下真实原文重新提供精确的 old_text：\n【真实原文】%s",
+						existing.Name, label, pt.OldText, oldVal,
+					)
+				}
+				working = next
+				appliedDetails = append(appliedDetails, ai.TextPatchDetail{
+					OldText: pt.OldText,
+					NewText: pt.NewText,
+				})
+			}
+			if working != oldVal {
+				displayOld := oldVal
+				if displayOld == "" {
+					displayOld = "(空)"
+				}
+				diffs = append(diffs, ai.FieldDiff{
+					Field:    field,
+					Label:    label,
+					OldValue: displayOld,
+					NewValue: working,
+					Patches:  appliedDetails,
+				})
+				payload[field] = working
+			}
+			continue
+		}
+
+		// 2. 若未使用 text_patches 而是直接传入了整段新值，执行防破坏性覆写护栏检查
+		rawNew := getStringArg(args, field)
+		if rawNew == "" || rawNew == oldVal {
+			continue
+		}
+		oldRunes := len([]rune(oldVal))
+		newRunes := len([]rune(rawNew))
+		if !allowFullOverwrite && oldRunes >= 40 && newRunes < oldRunes*45/100 {
+			return nil, fmt.Errorf(
+				"已拦截对《%s》【%s】的破坏性整段覆写（原文共 %d 字，传入新值仅 %d 字，直接覆盖将丢失原有重要描述信息）。请勿直接覆盖 %s，请对照下方完整原文使用 text_patches 执行局部精准替换：\n【真实原文】%s",
+				existing.Name, label, oldRunes, newRunes, field, oldVal,
+			)
+		}
+		checkAndApply(field, label, oldVal, rawNew)
+	}
 
 	syncCategoryFieldsToCategorizeIDs(payload, allCats)
 
@@ -2145,7 +2569,7 @@ func formatBoolCN(b bool) string {
 	return "否"
 }
 
-var pureMonthOnlyRe = regexp.MustCompile(`^(0?[1-9]|1[0-2])月(初|中旬|下旬|月底|月末)?$`)
+var pureMonthOnlyRe = regexp.MustCompile(`^(1[0-2]|0?[1-9])月(初|上旬|中旬|下旬|月底|月末)?$`)
 var refYearRe = regexp.MustCompile(`^(20\d{2})-\d{2}`)
 
 // normalizePublishDateWithRef 支持当用户仅输入 "1月"、"9月中旬"（不含年份）且原排期为标准 YYYY-MM-DD 时自动继承原排期年份
@@ -2158,7 +2582,9 @@ func normalizePublishDateWithRef(raw string, refDate string) string {
 		if ym := refYearRe.FindStringSubmatch(strings.TrimSpace(refDate)); len(ym) > 1 {
 			mon, _ := strconv.Atoi(m[1])
 			day := "01"
-			if strings.Contains(norm, "中旬") {
+			if strings.Contains(norm, "上旬") {
+				day = "08"
+			} else if strings.Contains(norm, "中旬") {
 				day = "15"
 			} else if strings.Contains(norm, "下旬") {
 				day = "21"
@@ -2181,8 +2607,8 @@ func normalizePublishDate(raw string) string {
 	if matched, _ := regexp.MatchString(`^\d{4}-\d{2}-\d{2}$`, s); matched {
 		return s
 	}
-	// 提取年、月、日
-	fullDateRe := regexp.MustCompile(`(20\d{2})[年\-/\.]+(0?[1-9]|1[0-2])[月\-/\.]+(0?[1-9]|[12]\d|3[01])`)
+	// 提取年、月、日（注意 1[0-2] 与两位数日期必须放在左分支，防止 Go RE2 左优先把 12 截断为 1）
+	fullDateRe := regexp.MustCompile(`(20\d{2})[年\-/\.]+(1[0-2]|0?[1-9])[月\-/\.]+(3[01]|[12]\d|0?[1-9])`)
 	if m := fullDateRe.FindStringSubmatch(s); len(m) > 3 {
 		mon, _ := strconv.Atoi(m[2])
 		day, _ := strconv.Atoi(m[3])
@@ -2192,7 +2618,9 @@ func normalizePublishDate(raw string) string {
 	if m := monthRegex.FindStringSubmatch(s); len(m) > 2 {
 		mon, _ := strconv.Atoi(m[2])
 		day := "01"
-		if strings.Contains(s, "中旬") {
+		if strings.Contains(s, "上旬") {
+			day = "08"
+		} else if strings.Contains(s, "中旬") {
 			day = "15"
 		} else if strings.Contains(s, "下旬") {
 			day = "21"
@@ -2303,7 +2731,7 @@ var (
 	bookTitleRegex = regexp.MustCompile(`《([^》]+)》`)
 	priceRegex     = regexp.MustCompile(`(?:价格|发表费|费用|版面费|全包价?|¥|￥)\s*[:：为是调到改到]*\s*(\d+(?:\.\d+)?(?:[^\s，,。；;]{0,10}))`)
 	pageRegex      = regexp.MustCompile(`(\d+)\s*页`)
-	monthRegex     = regexp.MustCompile(`(202\d)[年\-/\.]+(0?[1-9]|1[0-2])`)
+	monthRegex     = regexp.MustCompile(`(20\d{2})[年\-/\.]+(1[0-2]|0?[1-9])`)
 	shortMonthRe   = regexp.MustCompile(`(?:改为|改成|调到|调整为|设为|时间[为是]?)\s*((?:0?[1-9]|1[0-2])月(?:初|中旬|下旬|月底|月末)?)`)
 	cnNumberRegex  = regexp.MustCompile(`(?:国内刊号|CN)[:：\s]*([0-9]{2}-[0-9]{3,5}/[A-Za-z0-9]+)`)
 	issnRegex      = regexp.MustCompile(`(?:国际刊号|ISSN)[:：\s]*([0-9]{4}-[0-9]{3}[0-9Xx])`)
@@ -2376,19 +2804,98 @@ func (i *AIImpl) runLocalSmartAgent(
 		if m := pageRegex.FindStringSubmatch(prompt); len(m) > 1 {
 			args["periodical_page"] = m[1]
 		}
+		nowYear := time.Now().Year()
+		var targetYear int
+		var targetMonth int
+		var targetXun string
+		if strings.Contains(prompt, "中旬") {
+			targetXun = "中旬"
+		} else if strings.Contains(prompt, "下旬") {
+			targetXun = "下旬"
+		} else if strings.Contains(prompt, "月底") {
+			targetXun = "月底"
+		} else if strings.Contains(prompt, "月初") {
+			targetXun = "月初"
+		} else if strings.Contains(prompt, "上旬") {
+			targetXun = "上旬"
+		}
+
 		if m := monthRegex.FindStringSubmatch(prompt); len(m) > 2 {
-			mon, _ := strconv.Atoi(m[2])
+			targetYear, _ = strconv.Atoi(m[1])
+			targetMonth, _ = strconv.Atoi(m[2])
 			day := "01"
-			if strings.Contains(prompt, "中旬") {
+			if targetXun == "中旬" {
 				day = "15"
-			} else if strings.Contains(prompt, "下旬") {
+			} else if targetXun == "下旬" {
 				day = "21"
-			} else if strings.Contains(prompt, "月底") {
+			} else if targetXun == "月底" {
 				day = "28"
+			} else if targetXun == "上旬" {
+				day = "08"
 			}
-			args["publication_time"] = fmt.Sprintf("%s-%02d-%s", m[1], mon, day)
+			args["publication_time"] = fmt.Sprintf("%04d-%02d-%s", targetYear, targetMonth, day)
 		} else if sm := shortMonthRe.FindStringSubmatch(prompt); len(sm) > 1 {
-			args["publication_time"] = sm[1]
+			targetYear = nowYear
+			if strings.Contains(prompt, "明年") {
+				targetYear = nowYear + 1
+			}
+			mNumRe := regexp.MustCompile(`(\d{1,2})\s*月`)
+			if mm := mNumRe.FindStringSubmatch(sm[1]); len(mm) > 1 {
+				targetMonth, _ = strconv.Atoi(mm[1])
+			}
+			args["publication_time"] = fmt.Sprintf("%04d-%02d%s", targetYear, targetMonth, targetXun)
+		}
+
+		// 本地兜底引擎：单本期刊修改时，自动扫描原 periodical_description 并尝试构造精准局部 text_patches（绝不覆写全文）
+		if len(bookNames) == 1 {
+			if existing, err := i.findPeriodicalByName(ctx, bookName); err == nil && existing.PeriodicalDescription != "" {
+				desc := existing.PeriodicalDescription
+				var localPatches []interface{}
+				if targetMonth > 0 {
+					yrShort := targetYear % 100
+					pubDescRe := regexp.MustCompile(`预计\d{2,4}年\d{1,2}月(?:月初|上旬|中旬|下旬|月底|初|底)?左右出刊`)
+					if oldSeg := pubDescRe.FindString(desc); oldSeg != "" {
+						newSeg := fmt.Sprintf("预计%02d年%d月%s左右出刊", yrShort, targetMonth, targetXun)
+						localPatches = append(localPatches, map[string]interface{}{
+							"field":    "periodical_description",
+							"old_text": oldSeg,
+							"new_text": newSeg,
+						})
+					}
+				}
+				issueRe := regexp.MustCompile(`(?:目前)?征收\s*(\d{2,4})\s*年\s*(\d{1,2})\s*期`)
+				if im := issueRe.FindStringSubmatch(prompt); len(im) > 2 {
+					if oldIssue := issueRe.FindString(desc); oldIssue != "" {
+						newIssue := fmt.Sprintf("目前征收%s年%s期", im[1], im[2])
+						localPatches = append(localPatches, map[string]interface{}{
+							"field":    "periodical_description",
+							"old_text": oldIssue,
+							"new_text": newIssue,
+						})
+					}
+				}
+				if pVal := getStringArg(args, "price"); pVal != "" && !strings.Contains(prompt, "服务费") {
+					costRe := regexp.MustCompile(`成本\s*\d+(?:\.\d+)?\s*(?:元)?(?:/版)?`)
+					if oldCost := costRe.FindString(desc); oldCost != "" {
+						suffix := ""
+						if strings.Contains(oldCost, "元/版") {
+							suffix = "元/版"
+						} else if strings.Contains(oldCost, "/版") {
+							suffix = "/版"
+						} else if strings.Contains(oldCost, "元") {
+							suffix = "元"
+						}
+						localPatches = append(localPatches, map[string]interface{}{
+							"field":    "periodical_description",
+							"old_text": oldCost,
+							"new_text": fmt.Sprintf("成本%s%s", pVal, suffix),
+						})
+					}
+				}
+				if len(localPatches) > 0 {
+					args["text_patches"] = localPatches
+				}
+			}
 		}
 		step, card, _ = i.executeAgentTool(ctx, "prepare_update_periodical", args, req.UserPermissions, allCats)
 	} else if isCreate {

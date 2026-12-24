@@ -380,10 +380,14 @@ CREATE TABLE IF NOT EXISTS `refunds` (
   `processor_id` int unsigned NOT NULL DEFAULT 0 COMMENT '财务处理人ID',
   `processor_name` varchar(64) NOT NULL DEFAULT '' COMMENT '财务处理人用户名',
   `refunded_at` int NOT NULL DEFAULT 0 COMMENT '实际退款时间(Unix时间戳)',
-  `qrcode_file_path` varchar(500) NOT NULL DEFAULT '' COMMENT '收款码图片存储路径',
-  `qrcode_file_name` varchar(255) NOT NULL DEFAULT '' COMMENT '收款码原始文件名',
-  `qrcode_file_ext` varchar(20) NOT NULL DEFAULT '' COMMENT '收款码扩展名',
-  `qrcode_file_size` bigint NOT NULL DEFAULT 0 COMMENT '收款码字节大小',
+  `qrcode_file_path` varchar(500) NOT NULL DEFAULT '' COMMENT '收款码图片1存储路径',
+  `qrcode_file_name` varchar(255) NOT NULL DEFAULT '' COMMENT '收款码图片1原始文件名',
+  `qrcode_file_ext` varchar(20) NOT NULL DEFAULT '' COMMENT '收款码图片1扩展名',
+  `qrcode_file_size` bigint NOT NULL DEFAULT 0 COMMENT '收款码图片1字节大小',
+  `qrcode2_file_path` varchar(500) NOT NULL DEFAULT '' COMMENT '收款码图片2存储路径',
+  `qrcode2_file_name` varchar(255) NOT NULL DEFAULT '' COMMENT '收款码图片2原始文件名',
+  `qrcode2_file_ext` varchar(20) NOT NULL DEFAULT '' COMMENT '收款码图片2扩展名',
+  `qrcode2_file_size` bigint NOT NULL DEFAULT 0 COMMENT '收款码图片2字节大小',
   `voucher_file_path` varchar(500) NOT NULL DEFAULT '' COMMENT '打款凭证存储路径',
   `voucher_file_name` varchar(255) NOT NULL DEFAULT '' COMMENT '打款凭证原始文件名',
   `voucher_file_ext` varchar(20) NOT NULL DEFAULT '' COMMENT '打款凭证扩展名',
@@ -396,5 +400,49 @@ CREATE TABLE IF NOT EXISTS `refunds` (
   KEY `idx_refunds_created_at` (`created_at`),
   KEY `idx_refunds_refunded_at` (`refunded_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='退款申请表';
+
+
+-- ==========================================
+-- 领款管理月度流水表
+-- ==========================================
+CREATE TABLE IF NOT EXISTS `claims` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `record_type` varchar(20) NOT NULL DEFAULT 'claim' COMMENT '类型：claim-领款, transfer-转刊, withdraw-撤稿',
+  `root_id` bigint unsigned NOT NULL DEFAULT 0 COMMENT '原始领款单ID（串联订单链路）',
+  `parent_id` bigint unsigned NOT NULL DEFAULT 0 COMMENT '上一笔关联单据ID',
+  `article_info` varchar(500) NOT NULL COMMENT '文章信息',
+  `biz_date` varchar(10) NOT NULL DEFAULT '' COMMENT '业务发生日期 YYYY-MM-DD',
+  `biz_month` varchar(7) NOT NULL DEFAULT '' COMMENT '归属核算月份 YYYY-MM',
+  `deal_price` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '成交价（转刊为新成交价，撤稿为原成交价）',
+  `cost` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '成本（转刊为新成本，撤稿为最终不可退成本）',
+  `refund_amount` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '退还客户金额（撤稿/高转低退差）',
+  `extra_loss` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '原刊不可退损耗（转刊附加成本）',
+  `orig_deal_price` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '关联原单累计成交价快照',
+  `orig_cost` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '关联原单累计成本快照',
+  `orig_profit` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '关联原单累计已记利润快照',
+  `orig_biz_month` varchar(7) NOT NULL DEFAULT '' COMMENT '关联原单归属月份',
+  `deal_delta` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '计入本月成交净变动',
+  `cost_delta` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '计入本月成本净变动',
+  `profit` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '计入本月利润净变动',
+  `is_manual_profit` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否人工微调利润：0-否，1-是',
+  `latest_status` varchar(20) NOT NULL DEFAULT 'normal' COMMENT '链路最新状态：normal/transferred/withdrawn',
+  `confirm_status` tinyint(1) NOT NULL DEFAULT 0 COMMENT '财务核对状态：0-待核对，1-已确认锁定',
+  `remark` text COMMENT '备注说明',
+  `submitter_id` bigint unsigned NOT NULL DEFAULT 0 COMMENT '登记人/业务员ID',
+  `submitter_name` varchar(64) NOT NULL DEFAULT '' COMMENT '登记人/业务员姓名',
+  `confirmer_id` bigint unsigned NOT NULL DEFAULT 0 COMMENT '财务核对人ID',
+  `confirmer_name` varchar(64) NOT NULL DEFAULT '' COMMENT '财务核对人姓名',
+  `confirmed_at` bigint NOT NULL DEFAULT 0 COMMENT '核对确认时间戳',
+  `created_at` bigint NOT NULL DEFAULT 0 COMMENT '创建时间戳',
+  `updated_at` bigint NOT NULL DEFAULT 0 COMMENT '更新时间戳',
+  PRIMARY KEY (`id`),
+  KEY `idx_claims_biz_month` (`biz_month`),
+  KEY `idx_claims_record_type` (`record_type`),
+  KEY `idx_claims_root_id` (`root_id`),
+  KEY `idx_claims_parent_id` (`parent_id`),
+  KEY `idx_claims_submitter_id` (`submitter_id`),
+  KEY `idx_claims_confirm_status` (`confirm_status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='领款管理月度流水表';
+
 
 

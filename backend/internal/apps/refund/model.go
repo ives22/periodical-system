@@ -36,6 +36,13 @@ type Refund struct {
 	QrcodeFileSize int64  `json:"qrcode_file_size" gorm:"column:qrcode_file_size;not null;default:0"`
 	HasQrcode      bool   `json:"has_qrcode" gorm:"-"`
 
+	Qrcode2FilePath string `json:"-" gorm:"column:qrcode2_file_path;type:varchar(500);not null;default:''"`
+	Qrcode2FileName string `json:"qrcode2_file_name" gorm:"column:qrcode2_file_name;type:varchar(255);not null;default:''"`
+	Qrcode2FileExt  string `json:"qrcode2_file_ext" gorm:"column:qrcode2_file_ext;type:varchar(20);not null;default:''"`
+	Qrcode2FileSize int64  `json:"qrcode2_file_size" gorm:"column:qrcode2_file_size;not null;default:0"`
+	HasQrcode2      bool   `json:"has_qrcode2" gorm:"-"`
+	QrcodeCount     int    `json:"qrcode_count" gorm:"-"`
+
 	VoucherFilePath string `json:"-" gorm:"column:voucher_file_path;type:varchar(500);not null;default:''"`
 	VoucherFileName string `json:"voucher_file_name" gorm:"column:voucher_file_name;type:varchar(255);not null;default:''"`
 	VoucherFileExt  string `json:"voucher_file_ext" gorm:"column:voucher_file_ext;type:varchar(20);not null;default:''"`
@@ -51,7 +58,18 @@ func (Refund) TableName() string {
 }
 
 func (r *Refund) FillDerivedFields() {
-	r.HasQrcode = r.QrcodeFilePath != ""
+	has1 := r.QrcodeFilePath != ""
+	has2 := r.Qrcode2FilePath != ""
+	r.HasQrcode = has1 || has2
+	r.HasQrcode2 = has2
+	count := 0
+	if has1 {
+		count++
+	}
+	if has2 {
+		count++
+	}
+	r.QrcodeCount = count
 	r.HasVoucher = r.VoucherFilePath != ""
 }
 
@@ -119,6 +137,7 @@ type CreateRefundRequest struct {
 	RefundReason  string
 	Remark        string
 	QrcodeFile    *UploadedFile
+	QrcodeFile2   *UploadedFile
 
 	SubmitterID   int64
 	SubmitterName string
@@ -134,7 +153,9 @@ type UpdateRefundRequest struct {
 	RefundReason  string
 	Remark        string
 	QrcodeFile    *UploadedFile
+	QrcodeFile2   *UploadedFile
 	RemoveQrcode  bool
+	RemoveQrcode2 bool
 
 	OperatorID   int64
 	CanProcess   bool

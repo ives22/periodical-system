@@ -42,11 +42,17 @@ export interface ToolStepItem {
     status: 'success' | 'error' | 'denied' | string
 }
 
+export interface TextPatchItem {
+    old_text: string
+    new_text: string
+}
+
 export interface FieldDiffItem {
     field: string
     label: string
     old_value: string
     new_value: string
+    patches?: TextPatchItem[]
 }
 
 export interface BatchUpdateTarget {

@@ -122,10 +122,17 @@ func (h *RefundApiHandler) CreateRefund(c *gin.Context) {
 
 		qrFile, err := readFormFile(c, "qrcode_file")
 		if err != nil {
-			response.FailedWhitMsg(c, response.CodeServerBusy, "读取收款码文件失败")
+			response.FailedWhitMsg(c, response.CodeServerBusy, "读取收款码1文件失败")
 			return
 		}
 		req.QrcodeFile = qrFile
+
+		qrFile2, err := readFormFile(c, "qrcode_file_2")
+		if err != nil {
+			response.FailedWhitMsg(c, response.CodeServerBusy, "读取收款码2文件失败")
+			return
+		}
+		req.QrcodeFile2 = qrFile2
 	} else {
 		var body struct {
 			ArticleInfo   string  `json:"article_info"`
@@ -183,13 +190,21 @@ func (h *RefundApiHandler) UpdateRefund(c *gin.Context) {
 		req.RefundReason = c.PostForm("refund_reason")
 		req.Remark = c.PostForm("remark")
 		req.RemoveQrcode = c.PostForm("remove_qrcode") == "1" || c.PostForm("remove_qrcode") == "true"
+		req.RemoveQrcode2 = c.PostForm("remove_qrcode2") == "1" || c.PostForm("remove_qrcode2") == "true"
 
 		qrFile, err := readFormFile(c, "qrcode_file")
 		if err != nil {
-			response.FailedWhitMsg(c, response.CodeServerBusy, "读取收款码文件失败")
+			response.FailedWhitMsg(c, response.CodeServerBusy, "读取收款码1文件失败")
 			return
 		}
 		req.QrcodeFile = qrFile
+
+		qrFile2, err := readFormFile(c, "qrcode_file_2")
+		if err != nil {
+			response.FailedWhitMsg(c, response.CodeServerBusy, "读取收款码2文件失败")
+			return
+		}
+		req.QrcodeFile2 = qrFile2
 	} else {
 		var body struct {
 			ArticleInfo   string  `json:"article_info"`
@@ -200,6 +215,7 @@ func (h *RefundApiHandler) UpdateRefund(c *gin.Context) {
 			RefundReason  string  `json:"refund_reason"`
 			Remark        string  `json:"remark"`
 			RemoveQrcode  bool    `json:"remove_qrcode"`
+			RemoveQrcode2 bool    `json:"remove_qrcode2"`
 		}
 		if err := c.ShouldBindJSON(&body); err != nil {
 			response.Failed(c, response.CodeInvalidParam)
@@ -213,6 +229,7 @@ func (h *RefundApiHandler) UpdateRefund(c *gin.Context) {
 		req.RefundReason = body.RefundReason
 		req.Remark = body.Remark
 		req.RemoveQrcode = body.RemoveQrcode
+		req.RemoveQrcode2 = body.RemoveQrcode2
 	}
 
 	ins, err := h.svc.UpdateRefund(c.Request.Context(), req)
@@ -341,7 +358,9 @@ func (h *RefundApiHandler) ServeRefundFile(c *gin.Context) {
 
 	prefix := "退款凭证"
 	if res.Kind == "qrcode" {
-		prefix = "收款码"
+		prefix = "收款码1"
+	} else if res.Kind == "qrcode2" {
+		prefix = "收款码2"
 	}
 	shortArticle := res.ArticleInfo
 	if len([]rune(shortArticle)) > 24 {

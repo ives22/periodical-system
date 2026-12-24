@@ -26,6 +26,11 @@ export interface RefundItem {
     qrcode_file_ext: string
     qrcode_file_size: number
     has_qrcode: boolean
+    qrcode2_file_name: string
+    qrcode2_file_ext: string
+    qrcode2_file_size: number
+    has_qrcode2: boolean
+    qrcode_count: number
     voucher_file_name: string
     voucher_file_ext: string
     voucher_file_size: number
@@ -68,7 +73,9 @@ export interface SaveRefundFormData {
     refund_reason: string
     remark: string
     qrcode_file?: File | null
+    qrcode_file_2?: File | null
     remove_qrcode?: boolean
+    remove_qrcode2?: boolean
 }
 
 export interface ApiResponse<T = any> {
@@ -89,8 +96,14 @@ const buildRefundFormData = (data: SaveRefundFormData): FormData => {
     if (data.remove_qrcode) {
         fd.append('remove_qrcode', '1')
     }
+    if (data.remove_qrcode2) {
+        fd.append('remove_qrcode2', '1')
+    }
     if (data.qrcode_file) {
         fd.append('qrcode_file', data.qrcode_file)
+    }
+    if (data.qrcode_file_2) {
+        fd.append('qrcode_file_2', data.qrcode_file_2)
     }
     return fd
 }
@@ -138,9 +151,11 @@ export const reqRejectRefund = (id: number, reason: string) =>
 export const reqDeleteRefund = (id: number) =>
     request.delete<any, ApiResponse<string>>(`/v1/refund/${id}`)
 
+export type RefundFileKind = 'qrcode' | 'qrcode2' | 'voucher'
+
 export const reqRefundFileBlob = async (
     id: number,
-    kind: 'qrcode' | 'voucher',
+    kind: RefundFileKind,
     mode: 'preview' | 'download' = 'preview',
 ): Promise<Blob> => {
     const res: any = await request.get(`/v1/refund/${id}/file`, {

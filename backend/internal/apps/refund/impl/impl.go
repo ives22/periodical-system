@@ -66,10 +66,14 @@ func (i *RefundImpl) ensureSchema() {
 		processor_id int unsigned NOT NULL DEFAULT 0 COMMENT '财务处理人ID',
 		processor_name varchar(64) NOT NULL DEFAULT '' COMMENT '财务处理人用户名',
 		refunded_at int NOT NULL DEFAULT 0 COMMENT '实际退款时间(Unix时间戳)',
-		qrcode_file_path varchar(500) NOT NULL DEFAULT '' COMMENT '收款码图片存储路径',
-		qrcode_file_name varchar(255) NOT NULL DEFAULT '' COMMENT '收款码原始文件名',
-		qrcode_file_ext varchar(20) NOT NULL DEFAULT '' COMMENT '收款码扩展名',
-		qrcode_file_size bigint NOT NULL DEFAULT 0 COMMENT '收款码字节大小',
+		qrcode_file_path varchar(500) NOT NULL DEFAULT '' COMMENT '收款码图片1存储路径',
+		qrcode_file_name varchar(255) NOT NULL DEFAULT '' COMMENT '收款码图片1原始文件名',
+		qrcode_file_ext varchar(20) NOT NULL DEFAULT '' COMMENT '收款码图片1扩展名',
+		qrcode_file_size bigint NOT NULL DEFAULT 0 COMMENT '收款码图片1字节大小',
+		qrcode2_file_path varchar(500) NOT NULL DEFAULT '' COMMENT '收款码图片2存储路径',
+		qrcode2_file_name varchar(255) NOT NULL DEFAULT '' COMMENT '收款码图片2原始文件名',
+		qrcode2_file_ext varchar(20) NOT NULL DEFAULT '' COMMENT '收款码图片2扩展名',
+		qrcode2_file_size bigint NOT NULL DEFAULT 0 COMMENT '收款码图片2字节大小',
 		voucher_file_path varchar(500) NOT NULL DEFAULT '' COMMENT '打款凭证存储路径',
 		voucher_file_name varchar(255) NOT NULL DEFAULT '' COMMENT '打款凭证原始文件名',
 		voucher_file_ext varchar(20) NOT NULL DEFAULT '' COMMENT '打款凭证扩展名',
@@ -84,6 +88,25 @@ func (i *RefundImpl) ensureSchema() {
 	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='退款申请表';`
 	if err := i.db.Exec(createSQL).Error; err != nil {
 		log.Printf("自动初始化 refunds 表警告: %v", err)
+	}
+	// 幂等补齐第二张收款码图片字段（兼容存量表平滑升级）
+	extraCols := []struct {
+		Name string
+		DDL  string
+	}{
+		{"qrcode2_file_path", "ALTER TABLE refunds ADD COLUMN qrcode2_file_path varchar(500) NOT NULL DEFAULT '' COMMENT '收款码图片2存储路径' AFTER qrcode_file_size"},
+		{"qrcode2_file_name", "ALTER TABLE refunds ADD COLUMN qrcode2_file_name varchar(255) NOT NULL DEFAULT '' COMMENT '收款码图片2原始文件名' AFTER qrcode2_file_path"},
+		{"qrcode2_file_ext", "ALTER TABLE refunds ADD COLUMN qrcode2_file_ext varchar(20) NOT NULL DEFAULT '' COMMENT '收款码图片2扩展名' AFTER qrcode2_file_name"},
+		{"qrcode2_file_size", "ALTER TABLE refunds ADD COLUMN qrcode2_file_size bigint NOT NULL DEFAULT 0 COMMENT '收款码图片2字节大小' AFTER qrcode2_file_ext"},
+	}
+	for _, col := range extraCols {
+		var cnt int64
+		_ = i.db.Raw(`SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'refunds' AND COLUMN_NAME = ?`, col.Name).Scan(&cnt).Error
+		if cnt == 0 {
+			if err := i.db.Exec(col.DDL).Error; err != nil {
+				log.Printf("补齐 refunds.%s 字段警告: %v", col.Name, err)
+			}
+		}
 	}
 	if err := os.MkdirAll(uploadBaseDir, 0755); err != nil {
 		log.Printf("初始化退款附件目录失败: %v", err)
@@ -288,16 +311,16 @@ func (i *RefundImpl) CreateRefund(ctx context.Context, req *refund.CreateRefundR
 		return nil, errors.New("退款金额必须大于 0")
 	}
 	account := strings.TrimSpace(req.RefundAccount)
-	if account == "" && req.QrcodeFile == nil {
+	if account == "" && req.QrcodeFile == nil && req.QrcodeFile2 == nil {
 		return nil, errors.New("请填写退款账号或上传收款码图片（至少提供一项）")
 	}
 
 	var qrRelPath, qrExt, qrOrigName string
 	var qrSize int64
 	if req.QrcodeFile != nil {
-		rel, ext, err := i.saveUploadedFile("qr", req.QrcodeFile, allowedQrcodeExts)
+		rel, ext, err := i.saveUploadedFile("qr1", req.QrcodeFile, allowedQrcodeExts)
 		if err != nil {
-			return nil, fmt.Errorf("收款码上传失败: %w", err)
+			return nil, fmt.Errorf("收款码1上传失败: %w", err)
 		}
 		qrRelPath = rel
 		qrExt = ext
@@ -305,29 +328,52 @@ func (i *RefundImpl) CreateRefund(ctx context.Context, req *refund.CreateRefundR
 		qrSize = req.QrcodeFile.Size
 	}
 
+	var qr2RelPath, qr2Ext, qr2OrigName string
+	var qr2Size int64
+	if req.QrcodeFile2 != nil {
+		rel, ext, err := i.saveUploadedFile("qr2", req.QrcodeFile2, allowedQrcodeExts)
+		if err != nil {
+			if qrRelPath != "" {
+				i.safeRemoveFile(qrRelPath)
+			}
+			return nil, fmt.Errorf("收款码2上传失败: %w", err)
+		}
+		qr2RelPath = rel
+		qr2Ext = ext
+		qr2OrigName = req.QrcodeFile2.OrigName
+		qr2Size = req.QrcodeFile2.Size
+	}
+
 	now := time.Now().Unix()
 	ins := &refund.Refund{
-		ArticleInfo:    articleInfo,
-		RefundAmount:   roundMoney(req.RefundAmount),
-		RefundChannel:  normalizeChannel(req.RefundChannel),
-		PayeeName:      strings.TrimSpace(req.PayeeName),
-		RefundAccount:  account,
-		RefundReason:   strings.TrimSpace(req.RefundReason),
-		Remark:         strings.TrimSpace(req.Remark),
-		Status:         refund.StatusPending,
-		SubmitterID:    req.SubmitterID,
-		SubmitterName:  req.SubmitterName,
-		QrcodeFilePath: qrRelPath,
-		QrcodeFileName: qrOrigName,
-		QrcodeFileExt:  qrExt,
-		QrcodeFileSize: qrSize,
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		ArticleInfo:     articleInfo,
+		RefundAmount:    roundMoney(req.RefundAmount),
+		RefundChannel:   normalizeChannel(req.RefundChannel),
+		PayeeName:       strings.TrimSpace(req.PayeeName),
+		RefundAccount:   account,
+		RefundReason:    strings.TrimSpace(req.RefundReason),
+		Remark:          strings.TrimSpace(req.Remark),
+		Status:          refund.StatusPending,
+		SubmitterID:     req.SubmitterID,
+		SubmitterName:   req.SubmitterName,
+		QrcodeFilePath:  qrRelPath,
+		QrcodeFileName:  qrOrigName,
+		QrcodeFileExt:   qrExt,
+		QrcodeFileSize:  qrSize,
+		Qrcode2FilePath: qr2RelPath,
+		Qrcode2FileName: qr2OrigName,
+		Qrcode2FileExt:  qr2Ext,
+		Qrcode2FileSize: qr2Size,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 
 	if err := i.db.WithContext(ctx).Create(ins).Error; err != nil {
 		if qrRelPath != "" {
 			i.safeRemoveFile(qrRelPath)
+		}
+		if qr2RelPath != "" {
+			i.safeRemoveFile(qr2RelPath)
 		}
 		return nil, err
 	}
@@ -361,8 +407,9 @@ func (i *RefundImpl) UpdateRefund(ctx context.Context, req *refund.UpdateRefundR
 	}
 
 	account := strings.TrimSpace(req.RefundAccount)
-	willHaveQrcode := (existing.QrcodeFilePath != "" && !req.RemoveQrcode) || req.QrcodeFile != nil
-	if account == "" && !willHaveQrcode {
+	willHaveQr1 := (existing.QrcodeFilePath != "" && !req.RemoveQrcode) || req.QrcodeFile != nil
+	willHaveQr2 := (existing.Qrcode2FilePath != "" && !req.RemoveQrcode2) || req.QrcodeFile2 != nil
+	if account == "" && !willHaveQr1 && !willHaveQr2 {
 		return nil, errors.New("请填写退款账号或保留/上传收款码图片（至少提供一项）")
 	}
 
@@ -379,11 +426,12 @@ func (i *RefundImpl) UpdateRefund(ctx context.Context, req *refund.UpdateRefundR
 	}
 
 	oldQrPath := existing.QrcodeFilePath
-	var newQrPath string
+	oldQr2Path := existing.Qrcode2FilePath
+	var newQrPath, newQr2Path string
 	if req.QrcodeFile != nil {
-		rel, ext, err := i.saveUploadedFile(fmt.Sprintf("qr_%d", existing.ID), req.QrcodeFile, allowedQrcodeExts)
+		rel, ext, err := i.saveUploadedFile(fmt.Sprintf("qr1_%d", existing.ID), req.QrcodeFile, allowedQrcodeExts)
 		if err != nil {
-			return nil, fmt.Errorf("收款码上传失败: %w", err)
+			return nil, fmt.Errorf("收款码1上传失败: %w", err)
 		}
 		newQrPath = rel
 		updates["qrcode_file_path"] = rel
@@ -405,6 +453,34 @@ func (i *RefundImpl) UpdateRefund(ctx context.Context, req *refund.UpdateRefundR
 		existing.QrcodeFileSize = 0
 	}
 
+	if req.QrcodeFile2 != nil {
+		rel, ext, err := i.saveUploadedFile(fmt.Sprintf("qr2_%d", existing.ID), req.QrcodeFile2, allowedQrcodeExts)
+		if err != nil {
+			if newQrPath != "" {
+				i.safeRemoveFile(newQrPath)
+			}
+			return nil, fmt.Errorf("收款码2上传失败: %w", err)
+		}
+		newQr2Path = rel
+		updates["qrcode2_file_path"] = rel
+		updates["qrcode2_file_name"] = req.QrcodeFile2.OrigName
+		updates["qrcode2_file_ext"] = ext
+		updates["qrcode2_file_size"] = req.QrcodeFile2.Size
+		existing.Qrcode2FilePath = rel
+		existing.Qrcode2FileName = req.QrcodeFile2.OrigName
+		existing.Qrcode2FileExt = ext
+		existing.Qrcode2FileSize = req.QrcodeFile2.Size
+	} else if req.RemoveQrcode2 {
+		updates["qrcode2_file_path"] = ""
+		updates["qrcode2_file_name"] = ""
+		updates["qrcode2_file_ext"] = ""
+		updates["qrcode2_file_size"] = 0
+		existing.Qrcode2FilePath = ""
+		existing.Qrcode2FileName = ""
+		existing.Qrcode2FileExt = ""
+		existing.Qrcode2FileSize = 0
+	}
+
 	// 驳回态重新编辑保存后自动恢复为「待退款」并清空驳回原因
 	if existing.Status == refund.StatusRejected {
 		updates["status"] = refund.StatusPending
@@ -417,11 +493,17 @@ func (i *RefundImpl) UpdateRefund(ctx context.Context, req *refund.UpdateRefundR
 		if newQrPath != "" {
 			i.safeRemoveFile(newQrPath)
 		}
+		if newQr2Path != "" {
+			i.safeRemoveFile(newQr2Path)
+		}
 		return nil, err
 	}
 
 	if oldQrPath != "" && (newQrPath != "" || req.RemoveQrcode) && oldQrPath != newQrPath {
 		i.safeRemoveFile(oldQrPath)
+	}
+	if oldQr2Path != "" && (newQr2Path != "" || req.RemoveQrcode2) && oldQr2Path != newQr2Path {
+		i.safeRemoveFile(oldQr2Path)
 	}
 
 	existing.ArticleInfo = articleInfo
@@ -565,6 +647,9 @@ func (i *RefundImpl) DeleteRefund(ctx context.Context, req *refund.DeleteRefundR
 	if existing.QrcodeFilePath != "" {
 		i.safeRemoveFile(existing.QrcodeFilePath)
 	}
+	if existing.Qrcode2FilePath != "" {
+		i.safeRemoveFile(existing.Qrcode2FilePath)
+	}
 	if existing.VoucherFilePath != "" {
 		i.safeRemoveFile(existing.VoucherFilePath)
 	}
@@ -578,11 +663,22 @@ func (i *RefundImpl) GetRefundFile(ctx context.Context, id int64, kind string, o
 	}
 
 	var relPath, fileName, fileExt string
-	switch strings.ToLower(strings.TrimSpace(kind)) {
+	normKind := strings.ToLower(strings.TrimSpace(kind))
+	switch normKind {
 	case "qrcode":
-		relPath = ins.QrcodeFilePath
-		fileName = ins.QrcodeFileName
-		fileExt = ins.QrcodeFileExt
+		if ins.QrcodeFilePath != "" {
+			relPath = ins.QrcodeFilePath
+			fileName = ins.QrcodeFileName
+			fileExt = ins.QrcodeFileExt
+		} else if ins.Qrcode2FilePath != "" {
+			relPath = ins.Qrcode2FilePath
+			fileName = ins.Qrcode2FileName
+			fileExt = ins.Qrcode2FileExt
+		}
+	case "qrcode2":
+		relPath = ins.Qrcode2FilePath
+		fileName = ins.Qrcode2FileName
+		fileExt = ins.Qrcode2FileExt
 	case "voucher":
 		relPath = ins.VoucherFilePath
 		fileName = ins.VoucherFileName

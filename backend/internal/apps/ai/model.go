@@ -106,12 +106,19 @@ func (t *ToolStepSlice) Scan(value interface{}) error {
 	return json.Unmarshal(bytes, t)
 }
 
+// TextPatchDetail 记录长文本局部替换的片段明细
+type TextPatchDetail struct {
+	OldText string `json:"old_text"`
+	NewText string `json:"new_text"`
+}
+
 // FieldDiff 记录修改前后的字段对比
 type FieldDiff struct {
-	Field    string `json:"field"`
-	Label    string `json:"label"`
-	OldValue string `json:"old_value"`
-	NewValue string `json:"new_value"`
+	Field    string            `json:"field"`
+	Label    string            `json:"label"`
+	OldValue string            `json:"old_value"`
+	NewValue string            `json:"new_value"`
+	Patches  []TextPatchDetail `json:"patches,omitempty"`
 }
 
 // BatchUpdateTarget 多本期刊批量修改时的单本目标项

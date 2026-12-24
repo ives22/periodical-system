@@ -81,6 +81,18 @@ export const constantRoute = [
                 },
             },
             {
+                path: '/claim',
+                name: 'ClaimManage',
+                component: () => import('@/views/claim/index.vue'),
+                meta: {
+                    title: '领款管理',
+                    hidden: false,
+                    icon: 'Money',
+                    perm: 'claim:view',
+                    keepAlive: true,
+                },
+            },
+            {
                 path: '/ai/workspace',
                 name: 'AiWorkspace',
                 component: () => import('@/views/ai/workspace/index.vue'),

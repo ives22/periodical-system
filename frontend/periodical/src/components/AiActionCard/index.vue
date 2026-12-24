@@ -503,11 +503,22 @@
                                     <div class="longtext-top">
                                         <div class="lt-left">
                                             <span class="diff-label-badge">{{ d.label }}</span>
+                                            <span v-if="d.patches && d.patches.length > 0" class="patch-count-tag">
+                                                局部替换 {{ d.patches.length }} 处
+                                            </span>
                                             <span class="lt-old-summary" :title="d.old_value">
-                                                原值：{{ truncateText(d.old_value, 42) }}
+                                                原值：{{ truncateText(d.old_value, 36) }}
                                             </span>
                                         </div>
                                         <div v-if="card.status === 'pending' && !readonly" class="diff-row-actions">
+                                            <button
+                                                v-if="canShowInlineDiff(d)"
+                                                type="button"
+                                                class="row-act-btn mode-toggle"
+                                                @click="toggleLongTextEdit(`batch-${bt.periodical_id}-${d.field}`)"
+                                            >
+                                                {{ isLongTextEditing(`batch-${bt.periodical_id}-${d.field}`, d) ? '对比视图' : '编辑全文' }}
+                                            </button>
                                             <button
                                                 type="button"
                                                 class="row-act-btn sync-all"
@@ -535,10 +546,23 @@
                                         </div>
                                     </div>
                                     <div class="longtext-editor-wrap">
+                                        <div
+                                            v-if="canShowInlineDiff(d) && !isLongTextEditing(`batch-${bt.periodical_id}-${d.field}`, d)"
+                                            class="inline-rich-diff-box"
+                                        >
+                                            <template
+                                                v-for="(seg, sIdx) in computeInlineDiffSegments(d.old_value, d.new_value)"
+                                                :key="sIdx"
+                                            >
+                                                <span v-if="seg.type === 'del'" class="diff-seg-del">{{ seg.text }}</span>
+                                                <span v-else-if="seg.type === 'add'" class="diff-seg-add">{{ seg.text }}</span>
+                                                <span v-else class="diff-seg-same">{{ seg.text }}</span>
+                                            </template>
+                                        </div>
                                         <textarea
-                                            v-if="card.status === 'pending' && !readonly"
+                                            v-else-if="card.status === 'pending' && !readonly"
                                             v-model="d.new_value"
-                                            rows="2"
+                                            rows="3"
                                             class="inline-diff-textarea"
                                             :placeholder="`请输入新的${d.label}内容...`"
                                             @input="syncBatchTargetDiffToPayload(tIdx, d.field, d.new_value)"
@@ -692,6 +716,9 @@
                             <div class="longtext-top">
                                 <div class="lt-left">
                                     <span class="diff-label-badge">{{ d.label }}</span>
+                                    <span v-if="d.patches && d.patches.length > 0" class="patch-count-tag">
+                                        精准局部替换 {{ d.patches.length }} 处
+                                    </span>
                                     <span
                                         v-if="card.status === 'pending' && !readonly"
                                         class="change-state-tag"
@@ -700,10 +727,10 @@
                                         {{ isDiffChanged(d) ? '已修改' : '未改动' }}
                                     </span>
                                     <span class="lt-old-summary" :title="d.old_value">
-                                        原值：{{ truncateText(d.old_value, 42) }}
+                                        原值：{{ truncateText(d.old_value, 36) }}
                                     </span>
                                     <button
-                                        v-if="d.old_value && d.old_value.length > 42"
+                                        v-if="d.old_value && d.old_value.length > 36"
                                         type="button"
                                         class="toggle-old-btn"
                                         @click="toggleExpandOld(d.field)"
@@ -712,6 +739,14 @@
                                     </button>
                                 </div>
                                 <div v-if="card.status === 'pending' && !readonly" class="diff-row-actions">
+                                    <button
+                                        v-if="canShowInlineDiff(d)"
+                                        type="button"
+                                        class="row-act-btn mode-toggle"
+                                        @click="toggleLongTextEdit(`single-${d.field}`)"
+                                    >
+                                        {{ isLongTextEditing(`single-${d.field}`, d) ? '对比视图' : '编辑全文' }}
+                                    </button>
                                     <button
                                         v-if="isDiffChanged(d)"
                                         type="button"
@@ -738,10 +773,23 @@
                             </div>
 
                             <div class="longtext-editor-wrap">
+                                <div
+                                    v-if="canShowInlineDiff(d) && !isLongTextEditing(`single-${d.field}`, d)"
+                                    class="inline-rich-diff-box"
+                                >
+                                    <template
+                                        v-for="(seg, sIdx) in computeInlineDiffSegments(d.old_value, d.new_value)"
+                                        :key="sIdx"
+                                    >
+                                        <span v-if="seg.type === 'del'" class="diff-seg-del">{{ seg.text }}</span>
+                                        <span v-else-if="seg.type === 'add'" class="diff-seg-add">{{ seg.text }}</span>
+                                        <span v-else class="diff-seg-same">{{ seg.text }}</span>
+                                    </template>
+                                </div>
                                 <textarea
-                                    v-if="card.status === 'pending' && !readonly"
+                                    v-else-if="card.status === 'pending' && !readonly"
                                     v-model="d.new_value"
-                                    rows="3"
+                                    rows="4"
                                     class="inline-diff-textarea"
                                     :placeholder="`请输入新的${d.label}内容...`"
                                     @input="syncDiffToPayload(d.field, d.new_value)"
@@ -1033,6 +1081,106 @@ const editableBatchTargets = ref<BatchUpdateTarget[]>([])
 const batchOriginalMap = ref<Record<number, Record<string, any>>>({})
 const createExtraFields = ref<{ field: string; label: string }[]>([])
 const expandedOldMap = reactive<Record<string, boolean>>({})
+const longTextEditModeMap = reactive<Record<string, boolean>>({})
+
+const canShowInlineDiff = (d: FieldDiffItem) => {
+    const oldTxt = d.old_value === '(空)' ? '' : String(d.old_value || '')
+    const newTxt = d.new_value === '(空)' ? '' : String(d.new_value || '')
+    return oldTxt.length > 0 && newTxt.length > 0 && oldTxt !== newTxt
+}
+
+const isLongTextEditing = (key: string, d: FieldDiffItem) => {
+    if (!canShowInlineDiff(d)) return true
+    return Boolean(longTextEditModeMap[key])
+}
+
+const toggleLongTextEdit = (key: string) => {
+    longTextEditModeMap[key] = !longTextEditModeMap[key]
+}
+
+interface InlineDiffSeg {
+    type: 'same' | 'del' | 'add'
+    text: string
+}
+
+// 轻量行内字符/片段 Diff（先剥离公共前后缀，对变化核心区间执行动态规划 LCS，毫秒级精准红删绿增高亮）
+const computeInlineDiffSegments = (oldRaw: string, newRaw: string): InlineDiffSeg[] => {
+    const oldText = oldRaw === '(空)' ? '' : String(oldRaw || '')
+    const newText = newRaw === '(空)' ? '' : String(newRaw || '')
+    if (oldText === newText) return [{ type: 'same', text: newText }]
+    if (!oldText) return [{ type: 'add', text: newText }]
+    if (!newText) return [{ type: 'del', text: oldText }]
+
+    const a = Array.from(oldText)
+    const b = Array.from(newText)
+    let prefix = 0
+    const minLen = Math.min(a.length, b.length)
+    while (prefix < minLen && a[prefix] === b[prefix]) {
+        prefix++
+    }
+    let suffix = 0
+    while (suffix < minLen - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) {
+        suffix++
+    }
+
+    const midA = a.slice(prefix, a.length - suffix)
+    const midB = b.slice(prefix, b.length - suffix)
+    const out: InlineDiffSeg[] = []
+    const pushSeg = (type: InlineDiffSeg['type'], text: string) => {
+        if (!text) return
+        const last = out[out.length - 1]
+        if (last && last.type === type) {
+            last.text += text
+        } else {
+            out.push({ type, text })
+        }
+    }
+
+    if (prefix > 0) pushSeg('same', a.slice(0, prefix).join(''))
+
+    // 当核心变更区间较小（常见于 1~3 处局部替换）时执行精确 LCS；超大差异直接块级展示保证零卡顿
+    if (midA.length * midB.length <= 250000) {
+        const m = midA.length
+        const n = midB.length
+        const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0))
+        for (let i = m - 1; i >= 0; i--) {
+            for (let j = n - 1; j >= 0; j--) {
+                if (midA[i] === midB[j]) {
+                    dp[i][j] = dp[i + 1][j + 1] + 1
+                } else {
+                    dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1]
+                }
+            }
+        }
+        let i = 0
+        let j = 0
+        while (i < m && j < n) {
+            if (midA[i] === midB[j]) {
+                pushSeg('same', midA[i])
+                i++
+                j++
+            } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+                pushSeg('del', midA[i])
+                i++
+            } else {
+                pushSeg('add', midB[j])
+                j++
+            }
+        }
+        while (i < m) {
+            pushSeg('del', midA[i++])
+        }
+        while (j < n) {
+            pushSeg('add', midB[j++])
+        }
+    } else {
+        if (midA.length > 0) pushSeg('del', midA.join(''))
+        if (midB.length > 0) pushSeg('add', midB.join(''))
+    }
+
+    if (suffix > 0) pushSeg('same', a.slice(a.length - suffix).join(''))
+    return out
+}
 
 const isBatchUpdate = computed(() => editableBatchTargets.value.length > 1)
 const totalBatchDiffCount = computed(() =>
@@ -2555,6 +2703,40 @@ const handleDecision = (decision: 'confirm' | 'cancel') => {
             .longtext-editor-wrap {
                 width: 100%;
 
+                .inline-rich-diff-box {
+                    padding: 10px 12px;
+                    border: 1px solid #a7f3d0;
+                    border-radius: 7px;
+                    background: #ffffff;
+                    color: #334155;
+                    font-size: 13px;
+                    line-height: 1.7;
+                    white-space: pre-wrap;
+                    word-break: break-word;
+
+                    .diff-seg-same {
+                        color: #475569;
+                    }
+
+                    .diff-seg-del {
+                        background: #fee2e2;
+                        color: #b91c1c;
+                        text-decoration: line-through;
+                        padding: 1px 3px;
+                        border-radius: 3px;
+                        margin: 0 1px;
+                    }
+
+                    .diff-seg-add {
+                        background: #dcfce7;
+                        color: #15803d;
+                        font-weight: 600;
+                        padding: 1px 4px;
+                        border-radius: 3px;
+                        margin: 0 1px;
+                    }
+                }
+
                 .inline-diff-textarea {
                     width: 100%;
                     min-height: 70px;
@@ -2587,6 +2769,18 @@ const handleDecision = (decision: 'confirm' | 'cancel') => {
                     white-space: pre-wrap;
                     word-break: break-word;
                 }
+            }
+
+            .patch-count-tag {
+                display: inline-flex;
+                align-items: center;
+                padding: 1px 7px;
+                border-radius: 999px;
+                background: #eef2ff;
+                color: #4338ca;
+                border: 1px solid #c7d2fe;
+                font-size: 11px;
+                font-weight: 600;
             }
 
             .diff-row-actions {
